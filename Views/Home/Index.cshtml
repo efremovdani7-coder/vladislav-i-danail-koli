@@ -3,6 +3,11 @@
     ViewData["Title"] = "Начало";
 }
 
+@if (Model.HasDemoData)
+{
+    <div class="alert alert-info py-2 small"><i class="bi bi-info-circle me-1"></i>Сайтът съдържа <strong>демо данни</strong> — генерирани отзиви (значка „демо“) за демонстрация на всички функции.</div>
+}
+
 <section class="hero p-4 p-md-5 mb-4 shadow">
     <div class="row align-items-center g-4">
         <div class="col-lg-7">

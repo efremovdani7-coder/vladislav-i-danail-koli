@@ -10,6 +10,7 @@ public class HomeViewModel
     public int TotalUsers { get; set; }
     public int CatalogBrands { get; set; }
     public int CatalogModels { get; set; }
+    public bool HasDemoData { get; set; }
     public List<BrandReliability> BrandRanking { get; set; } = new();
     public List<ModelReliability> TopModels { get; set; } = new();
     public List<CarEntry> LatestEntries { get; set; } = new();

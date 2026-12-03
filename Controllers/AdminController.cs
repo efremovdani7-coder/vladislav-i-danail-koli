@@ -207,7 +207,7 @@ public class AdminController : Controller
     public async Task<IActionResult> AddTestData([FromServices] TestDataSeeder seeder)
     {
         var added = await seeder.SeedAsync();
-        TempData[added > 0 ? "Success" : "Error"] = added > 0 ? $"Добавени са тестови данни ({added} отзива)." : "Тестовите данни вече са добавени.";
+        TempData[added > 0 ? "Success" : "Error"] = added > 0 ? $"Добавена е демо базата ({added} отзива)." : "Демо данните вече са добавени.";
         return RedirectToAction(nameof(Catalog));
     }
 
@@ -216,7 +216,7 @@ public class AdminController : Controller
     public async Task<IActionResult> RemoveTestData([FromServices] TestDataSeeder seeder)
     {
         var removed = await seeder.RemoveAsync();
-        TempData["Success"] = $"Изтрити са {removed} тестови потребители заедно с техните отзиви, коментари и съобщения.";
+        TempData["Success"] = $"Изтрити са {removed} демо потребители заедно с техните отзиви, коментари и съобщения.";
         return RedirectToAction(nameof(Catalog));
     }
 

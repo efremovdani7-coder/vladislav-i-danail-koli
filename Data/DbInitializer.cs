@@ -47,10 +47,12 @@ public static class DbInitializer
         if (!bool.TryParse(config["TestData:Seed"], out var seedTest) || seedTest)
         {
             var seeder = services.GetRequiredService<CarReliability.Services.TestDataSeeder>();
-            if (!await seeder.HasTestDataAsync())
+            if (!await seeder.HasCurrentDemoDataAsync())
             {
+                // старите (малки) тестови данни от по-ранна версия се заменят с пълната демо база
+                if (await seeder.HasTestDataAsync()) await seeder.RemoveAsync();
                 var added = await seeder.SeedAsync();
-                logger.LogInformation("Добавени тестови данни: {Count} отзива.", added);
+                logger.LogInformation("Добавени демо данни: {Count} отзива.", added);
             }
         }
     }

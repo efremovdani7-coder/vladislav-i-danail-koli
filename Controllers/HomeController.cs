@@ -25,6 +25,7 @@ public class HomeController : Controller
             TotalUsers = await _context.Users.CountAsync(),
             CatalogBrands = await _context.CarBrands.CountAsync(),
             CatalogModels = await _context.CarModels.CountAsync(),
+            HasDemoData = await _context.Users.AnyAsync(u => u.IsTestAccount),
             // обща оценка за всяка марка поотделно
             BrandRanking = (await _reliability.BrandRankingAsync()).Take(10).ToList(),
             TopModels = (await _reliability.ModelRankingAsync()).Where(m => m.Stats.Entries > 0).Take(6).ToList(),
