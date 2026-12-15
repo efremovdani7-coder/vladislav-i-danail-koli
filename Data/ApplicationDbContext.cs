@@ -26,6 +26,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<LoginRecord> LoginRecords => Set<LoginRecord>();
     public DbSet<CatalogImport> CatalogImports => Set<CatalogImport>();
+    public DbSet<EntryPhoto> EntryPhotos => Set<EntryPhoto>();
+    public DbSet<GarageCar> GarageCars => Set<GarageCar>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -90,6 +92,17 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.HasIndex(x => new { x.SenderId, x.ReceiverId });
             e.HasOne(x => x.Sender).WithMany().HasForeignKey(x => x.SenderId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Receiver).WithMany().HasForeignKey(x => x.ReceiverId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<EntryPhoto>(e =>
+            e.HasOne(x => x.CarEntry).WithMany(x => x.Photos).HasForeignKey(x => x.CarEntryId).OnDelete(DeleteBehavior.Cascade));
+
+        builder.Entity<GarageCar>(e =>
+        {
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.CarModel).WithMany().HasForeignKey(x => x.CarModelId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.CarGeneration).WithMany().HasForeignKey(x => x.CarGenerationId).OnDelete(DeleteBehavior.SetNull);
         });
 
         builder.Entity<LoginRecord>(e =>

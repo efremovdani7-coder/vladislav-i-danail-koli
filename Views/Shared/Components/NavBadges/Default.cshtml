@@ -1,5 +1,11 @@
 @model CarReliability.ViewComponents.NavBadges
 <li class="nav-item">
+    <a class="nav-link position-relative px-2" asp-controller="Garage" asp-action="Index" title="Моят гараж">
+        <i class="bi bi-house-gear-fill"></i><span class="d-xl-none ms-1">Моят гараж</span>
+        <span class="badge rounded-pill bg-warning text-dark nav-badge @(Model.Garage == 0 ? "d-none" : "")" title="Наближаващи или изтекли срокове">@Model.Garage</span>
+    </a>
+</li>
+<li class="nav-item">
     <a class="nav-link position-relative px-2" asp-controller="Chat" asp-action="Index" title="Чат">
         <i class="bi bi-chat-dots-fill"></i><span class="d-xl-none ms-1">Чат</span>
         <span id="badge-messages" class="badge rounded-pill bg-danger nav-badge @(Model.Messages == 0 ? "d-none" : "")">@Model.Messages</span>

@@ -265,3 +265,13 @@
 }
 
 .diff-cell { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--bs-primary); }
+
+/* Известни проблеми по пробег (US19) */
+.problem-table td { min-width: 78px; border-radius: 4px; }
+.problem-table th { font-size: .85rem; }
+
+/* Снимки към отзивите (US21) */
+.photo-thumb img, .photo-thumb-edit img { width: 140px; height: 105px; object-fit: cover; border-radius: .5rem; border: 1px solid var(--bs-border-color); }
+.photo-thumb img:hover { box-shadow: 0 .4rem 1rem rgba(13, 58, 140, .25); }
+.photo-thumb-edit { display: flex; flex-direction: column; align-items: center; }
+.photo-thumb-edit img { width: 110px; height: 82px; }

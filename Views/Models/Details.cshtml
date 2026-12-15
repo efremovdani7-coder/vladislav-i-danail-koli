@@ -116,6 +116,95 @@
     </div>
 }
 
+<!-- US19: известни проблеми по пробег -->
+<div class="card border-0 shadow-sm mb-4" id="problems">
+    <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h4 class="section-title mb-0">Известни проблеми по пробег</h4>
+            @if (Model.GenerationStats.Count > 1)
+            {
+                <form method="get" asp-action="Details" asp-route-id="@Model.Model.Id" asp-fragment="problems" class="d-flex gap-2">
+                    <select name="problemsGen" class="form-select form-select-sm" onchange="this.form.action = this.form.action.split('#')[0] + '#problems'; this.form.submit()" aria-label="Поколение">
+                        <option value="">Всички поколения</option>
+                        @foreach (var g in Model.GenerationStats)
+                        {
+                            <option value="@g.GenerationId" selected="@(Model.ProblemsGenerationId == g.GenerationId)">@g.Name (@g.YearFrom–@g.YearTo)</option>
+                        }
+                    </select>
+                </form>
+            }
+        </div>
+        @if (Model.Problems.HasData && Model.Problems.Rows.Any())
+        {
+            <p class="small text-body-secondary">Какъв дял от собствениците са имали съответния проблем, според пробега на колата им (@Model.Problems.Reviews отзива). Колкото по-тъмна е клетката, толкова по-чест е проблемът.</p>
+            <div class="table-responsive mb-3">
+                <table class="table table-sm align-middle text-center mb-0 problem-table">
+                    <thead>
+                        <tr>
+                            <th class="text-start">Проблем</th>
+                            @foreach (var b in Model.Problems.Bands)
+                            {
+                                <th>@b.Label<div class="small fw-normal text-body-secondary">@b.Reviews отз.</div></th>
+                            }
+                            <th>Общо</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in Model.Problems.Rows)
+                        {
+                            <tr>
+                                <th class="text-start text-nowrap">@r.Name
+                                    @if (r.CommonFrom != null) { <div class="small fw-normal text-danger">чест след @r.CommonFrom.Replace("до ", "").Replace("над ", "")</div> }
+                                </th>
+                                @foreach (var p in r.Percents)
+                                {
+                                    if (p.HasValue)
+                                    {
+                                        var alpha = Math.Min(0.85, 0.08 + p.Value / 100.0 * 1.2).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                        <td style="background: rgba(220, 53, 69, @alpha)" class="@(p >= 45 ? "text-white fw-semibold" : "")">@p%</td>
+                                    }
+                                    else
+                                    {
+                                        <td class="text-body-secondary">—</td>
+                                    }
+                                }
+                                <td class="fw-semibold">@r.TotalPercent%</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="row g-4">
+                @if (Model.Problems.Repeated.Any())
+                {
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-wrench-adjustable me-1 text-primary"></i>Най-често описвани ремонти</h6>
+                        <ul class="list-unstyled small mb-0">
+                            @foreach (var x in Model.Problems.Repeated)
+                            {
+                                <li class="mb-1"><span class="badge text-bg-light border me-1">@(x.Count)×</span>@x.Text <span class="text-body-secondary">(~@((x.MedianMileage / 1000).ToString("N0")) хил. км)</span></li>
+                            }
+                        </ul>
+                    </div>
+                }
+                <div class="col-md-6">
+                    <h6><i class="bi bi-clipboard2-check me-1 text-primary"></i>Какво да проверите при оглед на @name втора ръка</h6>
+                    <ul class="small mb-0">
+                        @foreach (var c in Model.Problems.Checklist)
+                        {
+                            <li class="mb-1">@c</li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        }
+        else
+        {
+            <p class="text-body-secondary mb-0">Все още няма достатъчно отзиви с дефекти за този модел@(Model.ProblemsGenerationId.HasValue ? " и поколение" : "").</p>
+        }
+    </div>
+</div>
+
 <div class="row g-4">
     <div class="col-lg-7">
         <!-- Отзиви -->
@@ -140,6 +229,7 @@
                             <div class="text-end">
                                 <span class="badge rating-badge text-bg-@(e.ReliabilityRating >= 8 ? "success" : e.ReliabilityRating >= 5 ? "warning" : "danger")">@e.ReliabilityRating/10</span>
                                 <div class="small text-body-secondary mt-1">@e.User?.Nickname</div>
+                                @if (e.IsVerified) { <span class="badge text-bg-success" title="Проверен собственик"><i class="bi bi-patch-check-fill"></i></span> }
                             </div>
                         </div>
                     </a>

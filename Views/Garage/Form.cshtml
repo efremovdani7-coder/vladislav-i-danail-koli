@@ -1,0 +1,105 @@
+@model CarReliability.Controllers.GarageFormViewModel
+@{
+    var editing = Model.Id.HasValue;
+    ViewData["Title"] = editing ? "Редакция на кола" : "Добави кола в гаража";
+}
+
+<h2 class="mb-4"><i class="bi bi-house-gear me-2 text-primary"></i>@ViewData["Title"]</h2>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body p-4">
+        <form asp-action="@(editing ? "Edit" : "Create")" asp-route-id="@Model.Id" method="post">
+            <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+
+            <h5 class="text-primary mb-3"><i class="bi bi-car-front me-2"></i>Колата</h5>
+            <div class="row g-3 mb-4">
+                <div class="col-md-4">
+                    <label asp-for="BrandId" class="form-label"></label>
+                    <select asp-for="BrandId" asp-items="Model.Brands" class="form-select"
+                            data-cascade-target="#ModelId" data-cascade-url="/api/catalog/models?brandId="
+                            data-cascade-empty="— Изберете модел —" data-cascade-disabled="— Първо изберете марка —">
+                        <option value="">— Изберете марка —</option>
+                    </select>
+                    <span asp-validation-for="BrandId" class="text-danger small"></span>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="ModelId" class="form-label"></label>
+                    <select asp-for="ModelId" asp-items="Model.Models" class="form-select" disabled="@(!Model.Models.Any())"
+                            data-cascade-target="#GenerationId" data-cascade-url="/api/catalog/generations?modelId="
+                            data-cascade-empty="— Не знам / без значение —" data-cascade-disabled="— Първо изберете модел —">
+                        <option value="">@(Model.Models.Any() ? "— Изберете модел —" : "— Първо изберете марка —")</option>
+                    </select>
+                    <span asp-validation-for="ModelId" class="text-danger small"></span>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="GenerationId" class="form-label"></label>
+                    <select asp-for="GenerationId" asp-items="Model.Generations" class="form-select" disabled="@(!Model.Generations.Any())">
+                        <option value="">@(Model.Generations.Any() ? "— Не знам / без значение —" : "— Първо изберете модел —")</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label asp-for="Year" class="form-label"></label>
+                    <select asp-for="Year" class="form-select">
+                        <option value="">— Година —</option>
+                        @for (var y = DateTime.Now.Year; y >= 1970; y--)
+                        {
+                            <option value="@y" selected="@(Model.Year == y)">@y</option>
+                        }
+                    </select>
+                    <span asp-validation-for="Year" class="text-danger small"></span>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="Mileage" class="form-label"></label>
+                    <div class="input-group">
+                        <input asp-for="Mileage" type="number" min="0" max="2000000" class="form-control" />
+                        <span class="input-group-text">км</span>
+                    </div>
+                    <span asp-validation-for="Mileage" class="text-danger small"></span>
+                </div>
+                <div class="col-md-5">
+                    <label asp-for="Nickname" class="form-label"></label>
+                    <input asp-for="Nickname" class="form-control" maxlength="60" />
+                </div>
+            </div>
+
+            <h5 class="text-primary mb-1"><i class="bi bi-calendar-check me-2"></i>Срокове</h5>
+            <p class="small text-body-secondary">Попълнете само тези, за които искате напомняне.</p>
+            <div class="row g-3 mb-4">
+                <div class="col-md-3">
+                    <label asp-for="NextServiceDate" class="form-label"></label>
+                    <input asp-for="NextServiceDate" type="date" value="@Model.NextServiceDate?.ToString("yyyy-MM-dd")" class="form-control" />
+                </div>
+                <div class="col-md-3">
+                    <label asp-for="NextServiceKm" class="form-label"></label>
+                    <input asp-for="NextServiceKm" type="number" min="0" class="form-control" />
+                    <span asp-validation-for="NextServiceKm" class="text-danger small"></span>
+                </div>
+                <div class="col-md-2">
+                    <label asp-for="InspectionDue" class="form-label"></label>
+                    <input asp-for="InspectionDue" type="date" value="@Model.InspectionDue?.ToString("yyyy-MM-dd")" class="form-control" />
+                </div>
+                <div class="col-md-2">
+                    <label asp-for="InsuranceDue" class="form-label"></label>
+                    <input asp-for="InsuranceDue" type="date" value="@Model.InsuranceDue?.ToString("yyyy-MM-dd")" class="form-control" />
+                </div>
+                <div class="col-md-2">
+                    <label asp-for="VignetteDue" class="form-label"></label>
+                    <input asp-for="VignetteDue" type="date" value="@Model.VignetteDue?.ToString("yyyy-MM-dd")" class="form-control" />
+                </div>
+                <div class="col-12">
+                    <label asp-for="Notes" class="form-label"></label>
+                    <textarea asp-for="Notes" class="form-control" rows="2" maxlength="500"></textarea>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-lg"><i class="bi bi-check-circle me-2"></i>Запази</button>
+                <a asp-action="Index" class="btn btn-outline-secondary btn-lg">Отказ</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

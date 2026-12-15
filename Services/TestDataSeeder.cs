@@ -122,7 +122,8 @@ public class TestDataSeeder
 
     /// <summary>Има ли актуалната демо база (а не старите тестови данни от по-ранна версия)?</summary>
     public async Task<bool> HasCurrentDemoDataAsync() =>
-        await _db.Users.AnyAsync(u => u.IsTestAccount && u.Nickname.StartsWith(NicknamePrefix));
+        await _db.Users.AnyAsync(u => u.IsTestAccount && u.Nickname.StartsWith(NicknamePrefix))
+        && await _db.CarEntries.AnyAsync(e => e.User!.IsTestAccount && e.PurchasePrice != null); // демо данни от версия с цени (US20)
 
     public async Task<int> SeedAsync()
     {
@@ -155,7 +156,7 @@ public class TestDataSeeder
         // 2. Каталогът (само нужните полета)
         var gens = await _db.CarGenerations
             .Where(g => g.Source == CatalogSources.AutoEvolution && g.YearTo >= 1998 && g.YearFrom <= now.Year && g.BodyType != BodyType.Pickup)
-            .Select(g => new { g.Id, g.CarModelId, Model = g.CarModel!.Name, Brand = g.CarModel.CarBrand!.Name, g.YearFrom, g.YearTo })
+            .Select(g => new { g.Id, g.CarModelId, Model = g.CarModel!.Name, Brand = g.CarModel.CarBrand!.Name, g.YearFrom, g.YearTo, g.BodyType })
             .ToListAsync();
         var genIds = gens.Select(g => g.Id).ToHashSet();
         var engines = (await _db.CarEngines
@@ -214,6 +215,15 @@ public class TestDataSeeder
                                * (0.75 + rnd.NextDouble() * 0.5);
                     var mileagePerYear = rnd.Next(10000, 22000) * (engine.FuelType == FuelType.Diesel ? 1.3 : 1.0);
 
+                    // US20: цена при покупка — нова цена по мощност/клас, намалена с годините до покупката
+                    var newPrice = (14000 + (engine.PowerHp ?? 110) * 95.0)
+                                   * (Premium.Contains(brand) ? 1.45 : 1.0)
+                                   * gen.BodyType switch { BodyType.Suv => 1.12, BodyType.Van => 1.05, BodyType.Coupe or BodyType.Convertible => 1.15, _ => 1.0 }
+                                   * (engine.FuelType == FuelType.Electric ? 1.25 : 1.0);
+                    var ageAtPurchase = rnd.Next(0, age);
+                    var price = Math.Max(600, newPrice * Math.Pow(0.86, ageAtPurchase) * (0.85 + rnd.NextDouble() * 0.3));
+                    var verified = rnd.NextDouble() < 0.35;
+
                     entries.Add(new CarEntry
                     {
                         CarModelId = modelId,
@@ -223,6 +233,10 @@ public class TestDataSeeder
                         Mileage = (int)Math.Min(age * mileagePerYear / 1000, 650) * 1000,
                         MaintenanceCost = (decimal)(Math.Round(Math.Max(120, cost) / 10) * 10),
                         ReliabilityRating = rating,
+                        PurchasePrice = rnd.NextDouble() < 0.85 ? (decimal)(Math.Round(price / 100) * 100) : null,
+                        IsVerified = verified,
+                        VinMasked = verified ? "DEM**********" + rnd.Next(1000, 9999) : null,
+                        VerifiedAt = verified ? now.AddDays(-rnd.Next(1, 300)) : null,
                         Defects = defects,
                         CommonIssues = issues.Count > 0 ? string.Join(" ", issues) : null,
                         Pros = Pros[rnd.Next(Pros.Length)] + " " + Pros[rnd.Next(Pros.Length)],
@@ -291,7 +305,29 @@ public class TestDataSeeder
             }
         }
 
-        // 7. История на влизанията
+        // 7. Примерен гараж на първия демо потребител (Иван) — срокове, които наближават, за да се видят напомнянията (US17)
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        async Task AddGarageCar(string brand, string model, int year, int mileage, int? serviceKm, int? inspectionDays, int? insuranceDays, int? vignetteDays, string? nickname)
+        {
+            var m = await _db.CarModels.FirstOrDefaultAsync(x => x.CarBrand!.Name == brand && x.Name == model);
+            if (m == null) return;
+            var g = await _db.CarGenerations.Where(x => x.CarModelId == m.Id && x.YearFrom <= year && x.YearTo >= year && x.Source == CatalogSources.AutoEvolution)
+                .OrderBy(x => x.Name).Select(x => (int?)x.Id).FirstOrDefaultAsync();
+            _db.GarageCars.Add(new GarageCar
+            {
+                UserId = users[0].Id, CarModelId = m.Id, CarGenerationId = g, Year = year, Mileage = mileage, Nickname = nickname,
+                NextServiceKm = serviceKm,
+                InspectionDue = inspectionDays.HasValue ? today.AddDays(inspectionDays.Value) : null,
+                InsuranceDue = insuranceDays.HasValue ? today.AddDays(insuranceDays.Value) : null,
+                VignetteDue = vignetteDays.HasValue ? today.AddDays(vignetteDays.Value) : null,
+                NextServiceDate = today.AddDays(95),
+                Notes = $"{Marker} Примерна кола в гаража."
+            });
+        }
+        await AddGarageCar("Toyota", "Corolla", 2016, 148500, 149700, 12, 45, -3, "Семейната кола");
+        await AddGarageCar("Volkswagen", "Golf", 2011, 231000, 240000, 160, 20, 200, null);
+
+        // 8. История на влизанията
         foreach (var user in users)
         {
             for (var i = 0; i < rnd.Next(3, 11); i++)

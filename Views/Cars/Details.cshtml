@@ -24,6 +24,10 @@
                     <div>
                         <h2 class="mb-1">@brandName @modelName</h2>
                         <div class="text-body-secondary">@Model.CarGeneration?.DisplayName · произведен @Model.Year г.</div>
+                        @if (Model.IsVerified)
+                        {
+                            <span class="badge text-bg-success mt-2" title="VIN номерът (@Model.VinMasked) съвпада с марката и годината — проверено чрез NHTSA"><i class="bi bi-patch-check-fill me-1"></i>Проверен собственик</span>
+                        }
                     </div>
                     <div class="text-center">
                         <div class="display-5 fw-bold text-@(Model.ReliabilityRating >= 8 ? "success" : Model.ReliabilityRating >= 5 ? "warning" : "danger")">@Model.ReliabilityRating<small class="fs-5 text-body-secondary">/10</small></div>
@@ -33,8 +37,23 @@
 
                 <hr />
 
+                @{ var photoIds = ViewBag.PhotoIds as List<int> ?? new List<int>(); }
+                @if (photoIds.Any())
+                {
+                    <div class="d-flex flex-wrap gap-2 mb-4">
+                        @foreach (var pid in photoIds)
+                        {
+                            <a href="/Photos/@pid" target="_blank" rel="noopener" class="photo-thumb"><img src="/Photos/@pid" alt="Снимка към отзива" loading="lazy" /></a>
+                        }
+                    </div>
+                }
+
                 <div class="row g-2 mb-4">
                     <div class="col-6 col-md-4"><div class="spec-tile"><i class="bi bi-speedometer2"></i><div class="fw-semibold mt-1">@Model.Mileage.ToString("N0") км</div><small class="text-body-secondary">пробег</small></div></div>
+                    @if (Model.PurchasePrice.HasValue)
+                    {
+                        <div class="col-6 col-md-4"><div class="spec-tile"><i class="bi bi-tag"></i><div class="fw-semibold mt-1">@Model.PurchasePrice.Value.ToString("N0") €</div><small class="text-body-secondary">цена при покупка</small></div></div>
+                    }
                     <div class="col-6 col-md-4"><div class="spec-tile"><i class="bi bi-cash-coin"></i><div class="fw-semibold mt-1">@(Model.MaintenanceCost.HasValue ? Model.MaintenanceCost.Value.ToString("N0") + " €" : "—")</div><small class="text-body-secondary">поддръжка на година</small></div></div>
                     @if (engine != null)
                     {

@@ -10,7 +10,13 @@
                 </h5>
                 <div class="text-body-secondary small">@Model.Year г. · @Model.CarEngine?.Name</div>
             </div>
+            <span class="d-flex flex-column align-items-end gap-1">
             <span class="badge rating-badge text-bg-@(Model.ReliabilityRating >= 8 ? "success" : Model.ReliabilityRating >= 5 ? "warning" : "danger")">@Model.ReliabilityRating/10</span>
+            @if (Model.IsVerified)
+            {
+                <span class="badge text-bg-success" title="VIN номерът съвпада с марката и годината"><i class="bi bi-patch-check-fill me-1"></i>проверен</span>
+            }
+            </span>
         </div>
         <div class="d-flex flex-wrap gap-3 small mt-3 text-body-secondary">
             <span><i class="bi bi-speedometer2 me-1 text-primary"></i>@Model.Mileage.ToString("N0") км</span>

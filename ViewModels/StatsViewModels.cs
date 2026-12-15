@@ -50,6 +50,10 @@ public class ModelDetailsViewModel
 
     // US03: старо срещу ново (по поколения)
     public List<GenerationStat> GenerationStats { get; set; } = new();
+
+    // US19: известни проблеми по пробег
+    public KnownProblemsReport Problems { get; set; } = new();
+    public int? ProblemsGenerationId { get; set; }
 }
 
 public class BrandIndexViewModel

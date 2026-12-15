@@ -53,6 +53,7 @@ public class CarsController : Controller
     {
         var entry = await EntriesWithDetails().FirstOrDefaultAsync(e => e.Id == id);
         if (entry == null) return NotFound();
+        ViewBag.PhotoIds = await _context.EntryPhotos.Where(p => p.CarEntryId == id).OrderBy(p => p.Id).Select(p => p.Id).ToListAsync();
         return View(entry);
     }
 
@@ -71,6 +72,7 @@ public class CarsController : Controller
         if (vm.YearTo.HasValue) query = query.Where(e => e.Year <= vm.YearTo.Value);
         if (vm.Fuel.HasValue) query = query.Where(e => e.CarEngine!.FuelType == vm.Fuel.Value);
         if (vm.MinRating.HasValue) query = query.Where(e => e.ReliabilityRating >= vm.MinRating.Value);
+        if (vm.OnlyVerified) query = query.Where(e => e.IsVerified);
 
         vm.TotalResults = await query.CountAsync();
         vm.TotalPages = (int)Math.Ceiling(vm.TotalResults / (double)vm.PageSize);
@@ -128,9 +130,10 @@ public class CarsController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize]
-    public async Task<IActionResult> Create(CarEntryFormViewModel vm)
+    public async Task<IActionResult> Create(CarEntryFormViewModel vm, [FromServices] VinDecoder vinDecoder)
     {
         var engine = await ValidateCatalogAsync(vm);
+        var photos = await ReadPhotosAsync(vm.NewPhotos, 0);
         if (!ModelState.IsValid || engine == null)
         {
             await FillOptionsAsync(vm);
@@ -142,6 +145,8 @@ public class CarsController : Controller
 
         var entry = new CarEntry { UserId = user.Id, CreatedAt = DateTime.UtcNow };
         Apply(vm, entry, engine);
+        var vinMessage = await VerifyVinAsync(vm, entry, engine, vinDecoder);
+        photos.ForEach(entry.Photos.Add);
         _context.CarEntries.Add(entry);
         await _context.SaveChangesAsync();
 
@@ -151,7 +156,7 @@ public class CarsController : Controller
         var absoluteUrl = Url.Action("Details", "Models", new { id = entry.CarModelId }, Request.Scheme) ?? url;
         await _notifications.NotifyFollowersAsync(entry.CarModelId, user.Id, modelName, user.Nickname, url, absoluteUrl);
 
-        TempData["Success"] = "Отзивът е добавен успешно!";
+        TempData["Success"] = "Отзивът е добавен успешно!" + (vinMessage != null ? " " + vinMessage : "");
         return RedirectToAction(nameof(Details), new { id = entry.Id });
     }
 
@@ -182,8 +187,12 @@ public class CarsController : Controller
             CommonIssues = entry.CommonIssues,
             Pros = entry.Pros,
             Cons = entry.Cons,
-            Comment = entry.Comment
+            Comment = entry.Comment,
+            PurchasePrice = entry.PurchasePrice,
+            IsVerified = entry.IsVerified,
+            VinMasked = entry.VinMasked
         };
+        await LoadExistingPhotosAsync(vm);
         await FillOptionsAsync(vm);
         return View(vm);
     }
@@ -191,7 +200,7 @@ public class CarsController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize]
-    public async Task<IActionResult> Edit(int id, CarEntryFormViewModel vm)
+    public async Task<IActionResult> Edit(int id, CarEntryFormViewModel vm, [FromServices] VinDecoder vinDecoder)
     {
         var entry = await _context.CarEntries.FindAsync(id);
         if (entry == null) return NotFound();
@@ -199,17 +208,42 @@ public class CarsController : Controller
 
         vm.Id = id;
         var engine = await ValidateCatalogAsync(vm);
+        var remaining = await _context.EntryPhotos.CountAsync(p => p.CarEntryId == id && !vm.DeletePhotoIds.Contains(p.Id));
+        var photos = await ReadPhotosAsync(vm.NewPhotos, remaining);
         if (!ModelState.IsValid || engine == null)
         {
+            vm.IsVerified = entry.IsVerified;
+            vm.VinMasked = entry.VinMasked;
+            await LoadExistingPhotosAsync(vm);
             await FillOptionsAsync(vm);
             return View(vm);
         }
 
+        var brandOrYearChanged = entry.CarModelId != engine.CarGeneration!.CarModelId || entry.Year != vm.Year;
         Apply(vm, entry, engine);
         entry.UpdatedAt = DateTime.UtcNow;
+        string? vinMessage = null;
+        if (!string.IsNullOrWhiteSpace(vm.Vin))
+            vinMessage = await VerifyVinAsync(vm, entry, engine, vinDecoder);
+        else if (brandOrYearChanged && entry.IsVerified)
+        {
+            entry.IsVerified = false;   // колата е сменена — проверката вече не важи
+            vinMessage = "Значката „Проверен собственик“ е премахната, защото колата е променена. Въведете VIN отново.";
+        }
+
+        if (vm.DeletePhotoIds.Count > 0)
+        {
+            var toDelete = await _context.EntryPhotos.Where(p => p.CarEntryId == id && vm.DeletePhotoIds.Contains(p.Id)).ToListAsync();
+            _context.EntryPhotos.RemoveRange(toDelete);
+        }
+        foreach (var photo in photos)
+        {
+            photo.CarEntryId = id;
+            _context.EntryPhotos.Add(photo);
+        }
         await _context.SaveChangesAsync();
 
-        TempData["Success"] = "Данните са обновени успешно!";
+        TempData["Success"] = "Данните са обновени успешно!" + (vinMessage != null ? " " + vinMessage : "");
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -231,6 +265,81 @@ public class CarsController : Controller
     }
 
     // ---------- помощни методи ----------
+
+    public const int MaxPhotos = 4;
+    public const int MaxPhotoBytes = 3 * 1024 * 1024;
+
+    /// <summary>US21: проверява и прочита качените снимки (JPEG, PNG или WebP, до 3 MB, до 4 на отзив).</summary>
+    private async Task<List<EntryPhoto>> ReadPhotosAsync(List<IFormFile> files, int alreadyAttached)
+    {
+        var result = new List<EntryPhoto>();
+        files = files.Where(f => f.Length > 0).ToList();
+        if (files.Count == 0) return result;
+        if (alreadyAttached + files.Count > MaxPhotos)
+        {
+            ModelState.AddModelError(nameof(CarEntryFormViewModel.NewPhotos), $"Може да имате най-много {MaxPhotos} снимки към отзив.");
+            return result;
+        }
+        foreach (var file in files)
+        {
+            if (file.Length > MaxPhotoBytes)
+            {
+                ModelState.AddModelError(nameof(CarEntryFormViewModel.NewPhotos), $"„{file.FileName}“ е по-голяма от 3 MB.");
+                continue;
+            }
+            using var ms = new MemoryStream();
+            await file.CopyToAsync(ms);
+            var data = ms.ToArray();
+            var type = ImageType(data);
+            if (type == null)
+            {
+                ModelState.AddModelError(nameof(CarEntryFormViewModel.NewPhotos), $"„{file.FileName}“ не е снимка (позволени са JPEG, PNG и WebP).");
+                continue;
+            }
+            var name = Path.GetFileName(file.FileName);
+            result.Add(new EntryPhoto { ContentType = type, Data = data, FileName = name.Length > 200 ? name[..200] : name });
+        }
+        return result;
+    }
+
+    /// <summary>Разпознава вида на снимката по първите байтове (а не по името на файла).</summary>
+    private static string? ImageType(byte[] d)
+    {
+        if (d.Length > 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) return "image/jpeg";
+        if (d.Length > 8 && d[0] == 0x89 && d[1] == 0x50 && d[2] == 0x4E && d[3] == 0x47) return "image/png";
+        if (d.Length > 12 && d[0] == 'R' && d[1] == 'I' && d[2] == 'F' && d[3] == 'F' && d[8] == 'W' && d[9] == 'E' && d[10] == 'B' && d[11] == 'P') return "image/webp";
+        return null;
+    }
+
+    private async Task LoadExistingPhotosAsync(CarEntryFormViewModel vm)
+    {
+        if (!vm.Id.HasValue) return;
+        vm.ExistingPhotos = (await _context.EntryPhotos.Where(p => p.CarEntryId == vm.Id).OrderBy(p => p.Id)
+            .Select(p => new { p.Id, p.FileName }).ToListAsync()).Select(p => (p.Id, p.FileName)).ToList();
+    }
+
+    /// <summary>US21: „Проверен собственик“ — VIN номерът (чрез NHTSA) трябва да съвпада с марката и годината на колата.
+    /// Пазим само маскиран VIN (напр. WVW**********1234), не целия номер.</summary>
+    private static async Task<string?> VerifyVinAsync(CarEntryFormViewModel vm, CarEntry entry, CarEngine engine, VinDecoder decoder)
+    {
+        if (string.IsNullOrWhiteSpace(vm.Vin)) return null;
+        var vin = vm.Vin.Trim().ToUpperInvariant();
+        var result = await decoder.DecodeAsync(vin);
+        var brandId = engine.CarGeneration!.CarModel!.CarBrandId;
+        if (!result.Ok)
+            return "VIN номерът не можа да бъде проверен (" + (result.Error ?? "няма връзка") + "), затова отзивът е без значка „Проверен собственик“.";
+
+        var yearOk = !result.Year.HasValue || Math.Abs(result.Year.Value - entry.Year) <= 1; // моделната година може да е с 1 по-голяма
+        if (result.BrandId == brandId && yearOk)
+        {
+            entry.IsVerified = true;
+            entry.VerifiedAt = DateTime.UtcNow;
+            entry.VinMasked = vin[..3] + new string('*', 10) + vin[^4..];
+            return "VIN номерът съвпада — отзивът е отбелязан като „Проверен собственик“.";
+        }
+        entry.IsVerified = false;
+        return $"VIN номерът е на {result.Make} {result.Year}, а не съвпада с избраната кола, затова отзивът е без значка „Проверен собственик“.";
+    }
 
     private bool CanModify(CarEntry entry) =>
         entry.UserId == _userManager.GetUserId(User) || User.IsInRole("Admin");
@@ -268,6 +377,7 @@ public class CarsController : Controller
         entry.Mileage = vm.Mileage ?? 0;
         entry.MaintenanceCost = vm.MaintenanceCost;
         entry.ReliabilityRating = vm.ReliabilityRating ?? 1;
+        entry.PurchasePrice = vm.PurchasePrice;
         entry.Defects = vm.SelectedDefects.Aggregate(DefectCategory.None, (acc, d) => acc | (DefectCategory)d);
         entry.CommonIssues = vm.CommonIssues?.Trim();
         entry.Pros = vm.Pros?.Trim();

@@ -14,6 +14,16 @@ public static class DbInitializer
         var context = services.GetRequiredService<ApplicationDbContext>();
         await context.Database.EnsureCreatedAsync();
 
+        // Ако базата е от по-стара версия на сайта — добавяме новите таблици и колони (без да трием данни)
+        try
+        {
+            await SchemaUpgrader.UpgradeAsync(context, services.GetRequiredService<DatabaseSettings>().IsPostgres, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Неуспешно автоматично обновяване на базата данни. Вижте README.md → „Облачна база данни“.");
+        }
+
         var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
         var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
 

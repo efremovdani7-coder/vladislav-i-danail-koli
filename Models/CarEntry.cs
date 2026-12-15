@@ -36,6 +36,20 @@ public class CarEntry
     [Column(TypeName = "decimal(18,2)")]
     public decimal? MaintenanceCost { get; set; }
 
+    // US20: цена при покупка — за препоръките по бюджет
+    [Range(100, 2000000, ErrorMessage = "Цената трябва да е между 100 и 2 000 000 €.")]
+    [Display(Name = "Цена при покупка (€)")]
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal? PurchasePrice { get; set; }
+
+    // US21: проверен собственик (VIN номерът съвпада с марката и годината)
+    [StringLength(20)]
+    public string? VinMasked { get; set; }
+    public bool IsVerified { get; set; }
+    public DateTime? VerifiedAt { get; set; }
+
+    public ICollection<EntryPhoto> Photos { get; set; } = new List<EntryPhoto>();
+
     [Required(ErrorMessage = "Оценката е задължителна.")]
     [Range(1, 10, ErrorMessage = "Оценката трябва да е от 1 до 10.")]
     [Display(Name = "Вашата оценка за надеждност (1–10)")]

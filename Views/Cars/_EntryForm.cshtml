@@ -80,6 +80,15 @@
         <span asp-validation-for="MaintenanceCost" class="text-danger small"></span>
     </div>
     <div class="col-md-4">
+        <label asp-for="PurchasePrice" class="form-label"></label>
+        <div class="input-group">
+            <input asp-for="PurchasePrice" type="number" min="100" step="100" class="form-control" />
+            <span class="input-group-text">€</span>
+        </div>
+        <div class="form-text">Помага на други да видят реалните цени (раздел „Коя кола да купя?“).</div>
+        <span asp-validation-for="PurchasePrice" class="text-danger small"></span>
+    </div>
+    <div class="col-md-4">
         <label asp-for="ReliabilityRating" class="form-label"></label>
         <select asp-for="ReliabilityRating" class="form-select">
             <option value="">— Оценете —</option>
@@ -111,7 +120,39 @@
     <textarea asp-for="CommonIssues" class="form-control" rows="3"></textarea>
 </div>
 
-<h5 class="mb-3 text-primary"><i class="bi bi-chat-text me-2"></i>4. Вашето мнение</h5>
+<h5 class="mb-3 text-primary"><i class="bi bi-patch-check me-2"></i>4. Снимки и проверка (по желание)</h5>
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <label asp-for="Vin" class="form-label"></label>
+        @if (Model.IsVerified)
+        {
+            <div class="small text-success mb-1"><i class="bi bi-patch-check-fill me-1"></i>Проверен (@Model.VinMasked). Попълнете отново само ако сменяте колата.</div>
+        }
+        <input asp-for="Vin" class="form-control text-uppercase" maxlength="17" autocomplete="off" />
+        <div class="form-text">Проверява се чрез NHTSA, че VIN номерът е на същата марка и година. Целият номер не се запазва — пази се само маскиран (напр. WVW**********1234).</div>
+        <span asp-validation-for="Vin" class="text-danger small"></span>
+    </div>
+    <div class="col-md-6">
+        <label for="NewPhotos" class="form-label">Снимки на колата или на повредата</label>
+        <input type="file" id="NewPhotos" name="NewPhotos" class="form-control" accept="image/jpeg,image/png,image/webp" multiple />
+        <div class="form-text">До 4 снимки (JPEG, PNG или WebP), всяка до 3 MB.</div>
+        <span asp-validation-for="NewPhotos" class="text-danger small"></span>
+        @if (Model.ExistingPhotos.Any())
+        {
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                @foreach (var ph in Model.ExistingPhotos)
+                {
+                    <label class="photo-thumb-edit">
+                        <img src="/Photos/@ph.Id" alt="@ph.Name" />
+                        <span class="form-check small mt-1"><input class="form-check-input" type="checkbox" name="DeletePhotoIds" value="@ph.Id" /> Изтрий</span>
+                    </label>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<h5 class="mb-3 text-primary"><i class="bi bi-chat-text me-2"></i>5. Вашето мнение</h5>
 <div class="row g-3 mb-4">
     <div class="col-md-6">
         <label asp-for="Pros" class="form-label"></label>

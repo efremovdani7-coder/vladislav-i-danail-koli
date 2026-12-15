@@ -1,0 +1,112 @@
+@model CarReliability.Controllers.RecommendViewModel
+@{
+    ViewData["Title"] = "Коя кола да купя?";
+    var f = Model.Filter;
+    var bg = System.Globalization.CultureInfo.GetCultureInfo("bg-BG");
+    string Eur(int v) => v.ToString("N0", bg) + " €";
+}
+
+<h2 class="mb-1"><i class="bi bi-stars me-2 text-primary"></i>Коя кола да купя?</h2>
+<p class="text-body-secondary">Въведете бюджета и изискванията си — ще ви покажем най-надеждните коли, които реално се купуват на тази цена (по цените, въведени от собствениците в отзивите им).</p>
+
+<form asp-action="Index" method="get" class="card border-0 shadow-sm mb-4">
+    <div class="card-body row g-3 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label fw-semibold" for="Budget">Бюджет до</label>
+            <div class="input-group">
+                <input id="Budget" name="Budget" type="number" min="500" step="500" value="@f.Budget" class="form-control" required />
+                <span class="input-group-text">€</span>
+            </div>
+            <div class="d-flex flex-wrap gap-1 mt-1">
+                @foreach (var b in new[] { 5000, 10000, 15000, 25000, 40000 })
+                {
+                    <button type="button" class="btn btn-sm btn-outline-primary py-0" onclick="document.getElementById('Budget').value = @b">@(b / 1000) хил.</button>
+                }
+            </div>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label fw-semibold" for="YearFrom">Година от</label>
+            <select id="YearFrom" name="YearFrom" class="form-select">
+                <option value="">Без значение</option>
+                @for (var y = DateTime.Now.Year - 1; y >= 1995; y--) { <option value="@y" selected="@(f.YearFrom == y)">@y</option> }
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label fw-semibold" for="Body">Купе</label>
+            <select id="Body" name="Body" class="form-select">
+                <option value="">Всички</option>
+                @foreach (var b in Enum.GetValues<BodyType>()) { <option value="@b" selected="@(f.Body == b)">@EnumText.Body(b)</option> }
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label fw-semibold" for="Fuel">Гориво</label>
+            <select id="Fuel" name="Fuel" class="form-select">
+                <option value="">Всички</option>
+                @foreach (var x in Enum.GetValues<FuelType>()) { <option value="@x" selected="@(f.Fuel == x)">@EnumText.Fuel(x)</option> }
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label fw-semibold" for="Sort">Подреди по</label>
+            <select id="Sort" name="Sort" class="form-select">
+                <option value="index" selected="@(f.Sort == "index")">Надеждност</option>
+                <option value="price" selected="@(f.Sort == "price")">Най-ниска цена</option>
+                <option value="cost" selected="@(f.Sort == "cost")">Най-евтина поддръжка</option>
+                <option value="newest" selected="@(f.Sort == "newest")">Най-нови</option>
+            </select>
+        </div>
+        <div class="col-md-1 d-grid">
+            <button class="btn btn-primary"><i class="bi bi-search"></i><span class="d-md-none ms-1">Търси</span></button>
+        </div>
+        <input type="hidden" name="MinReviews" value="@f.MinReviews" />
+    </div>
+</form>
+
+@if (!Model.Searched)
+{
+    <div class="alert alert-info"><i class="bi bi-info-circle me-2"></i>Въведете бюджет, за да видите препоръките. В базата има @Model.PricedEntries.ToString("N0") отзива с цена при покупка.</div>
+}
+else if (!Model.Results.Any())
+{
+    <div class="text-center py-5">
+        <i class="bi bi-emoji-neutral display-3 text-body-secondary"></i>
+        <h5 class="mt-3">Няма коли с достатъчно отзиви в този бюджет</h5>
+        <p class="text-body-secondary">Опитайте с по-голям бюджет или по-малко изисквания.</p>
+    </div>
+}
+else
+{
+    <p class="text-body-secondary small">Показани са поколения с поне @f.MinReviews отзива с цена, чиято типична (медианна) цена е до @Eur(f.Budget!.Value).</p>
+    <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+        @for (var i = 0; i < Model.Results.Count; i++)
+        {
+            var r = Model.Results[i];
+            <div class="col">
+                <div class="card border-0 shadow-sm h-100 car-card">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <span class="badge text-bg-primary mb-1">#@(i + 1)</span>
+                                <h5 class="mb-0">@r.Brand @r.Model</h5>
+                                <div class="small text-body-secondary">@r.Generation.Name · @r.Generation.Years · @EnumText.Body(r.Generation.BodyType)</div>
+                            </div>
+                            <partial name="_IndexBadge" model="r.Stats" />
+                        </div>
+                        <div class="fs-5 fw-bold text-primary mt-3">≈ @Eur(r.MedianPrice)</div>
+                        <div class="small text-body-secondary">обикновено @Eur(r.LowPrice) – @Eur(r.HighPrice) · @r.PricedReviews отзива с цена@(r.VerifiedReviews > 0 ? $" ({r.VerifiedReviews} проверени)" : "")</div>
+                        <ul class="list-unstyled small mt-2 mb-0">
+                            <li><i class="bi bi-star-half me-1 text-primary"></i>Оценка на собствениците: @r.Stats.AvgRating.ToString("0.0")/10</li>
+                            @if (r.Stats.AvgCost.HasValue) { <li><i class="bi bi-cash-coin me-1 text-primary"></i>Поддръжка: ~@r.Stats.AvgCost.Value.ToString("N0") €/год.</li> }
+                            <li><i class="bi bi-fuel-pump me-1 text-primary"></i>@string.Join(", ", r.Fuels)</li>
+                            @if (r.Stats.DefectCounts.Any()) { <li><i class="bi bi-tools me-1 text-danger"></i>Чести проблеми: @string.Join(", ", r.Stats.DefectCounts.Take(2).Select(d => d.Name))</li> }
+                        </ul>
+                    </div>
+                    <div class="card-footer bg-transparent border-0 d-flex flex-wrap gap-1 pt-0">
+                        <a asp-controller="Models" asp-action="Details" asp-route-id="@r.Generation.CarModelId" asp-route-problemsGen="@r.Generation.Id" asp-fragment="problems" class="btn btn-sm btn-outline-primary">Проблеми</a>
+                        <a asp-controller="Cost" asp-action="Index" asp-route-generationId="@r.Generation.Id" asp-route-year="@r.MedianYear" class="btn btn-sm btn-outline-primary">Разходи</a>
+                        <a asp-controller="Compare" asp-action="Index" asp-route-a="@r.Generation.Id" class="btn btn-sm btn-outline-primary">Сравни</a>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}

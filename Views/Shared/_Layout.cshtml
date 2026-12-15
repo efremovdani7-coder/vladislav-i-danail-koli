@@ -42,6 +42,17 @@
                     <li class="nav-item"><a class="nav-link @Active("Brands")" asp-controller="Brands" asp-action="Index"><i class="bi bi-trophy me-1"></i>Марки</a></li>
                     <li class="nav-item"><a class="nav-link" asp-controller="Cars" asp-action="Search"><i class="bi bi-funnel me-1"></i>Справки</a></li>
                     <li class="nav-item"><a class="nav-link @Active("Compare")" asp-controller="Compare" asp-action="Index"><i class="bi bi-layout-split me-1"></i>Сравнение</a></li>
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle @(controller is "Recommend" or "Cost" ? "active" : "")" href="#" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-tools me-1"></i>Инструменти</a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" asp-controller="Recommend" asp-action="Index"><i class="bi bi-stars me-2"></i>Коя кола да купя? (по бюджет)</a></li>
+                            <li><a class="dropdown-item" asp-controller="Cost" asp-action="Index"><i class="bi bi-calculator me-2"></i>Калкулатор на разходите</a></li>
+                            @if (signedIn)
+                            {
+                                <li><a class="dropdown-item" asp-controller="Garage" asp-action="Index"><i class="bi bi-house-gear me-2"></i>Моят гараж</a></li>
+                            }
+                        </ul>
+                    </li>
                     @if (signedIn)
                     {
                         <li class="nav-item"><a class="nav-link" asp-controller="Cars" asp-action="Create"><i class="bi bi-plus-circle me-1"></i>Добави</a></li>
@@ -73,6 +84,7 @@
                             </a>
                             <ul class="dropdown-menu dropdown-menu-end">
                                 <li><a class="dropdown-item" asp-controller="Account" asp-action="Profile"><i class="bi bi-person me-2"></i>Моят профил</a></li>
+                                <li><a class="dropdown-item" asp-controller="Garage" asp-action="Index"><i class="bi bi-house-gear me-2"></i>Моят гараж</a></li>
                                 @if (User.IsInRole("Admin"))
                                 {
                                     <li><hr class="dropdown-divider" /></li>

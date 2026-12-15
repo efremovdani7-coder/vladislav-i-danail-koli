@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using CarReliability.Models;
 using CarReliability.Services;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Rendering;
 
 namespace CarReliability.ViewModels;
@@ -50,6 +51,22 @@ public class CarEntryFormViewModel
     [Display(Name = "Вашата оценка за надеждност (1–10)")]
     public int? ReliabilityRating { get; set; }
 
+    [Range(100, 2000000, ErrorMessage = "Цената трябва да е между 100 и 2 000 000 €.")]
+    [Display(Name = "Цена при покупка (€, по желание)")]
+    public decimal? PurchasePrice { get; set; }
+
+    // US21: VIN за значка „Проверен собственик“ и снимки
+    [StringLength(17, MinimumLength = 17, ErrorMessage = "VIN номерът трябва да е точно 17 символа.")]
+    [RegularExpression(@"^[A-HJ-NPR-Za-hj-npr-z0-9]{17}$", ErrorMessage = "VIN номерът съдържа само латински букви (без I, O, Q) и цифри.")]
+    [Display(Name = "VIN номер (по желание, за значка „Проверен собственик“)")]
+    public string? Vin { get; set; }
+
+    public List<IFormFile> NewPhotos { get; set; } = new();
+    public List<int> DeletePhotoIds { get; set; } = new();
+    public List<(int Id, string? Name)> ExistingPhotos { get; set; } = new();
+    public bool IsVerified { get; set; }
+    public string? VinMasked { get; set; }
+
     [Display(Name = "Възникнали дефекти")]
     public List<int> SelectedDefects { get; set; } = new();
 
@@ -86,6 +103,7 @@ public class CarSearchViewModel
     public int? YearTo { get; set; }
     public FuelType? Fuel { get; set; }
     public int? MinRating { get; set; }
+    public bool OnlyVerified { get; set; }
     public int CurrentPage { get; set; } = 1;
 
     public int PageSize { get; set; } = 15;

@@ -81,6 +81,7 @@ builder.Services.AddSingleton<PublicCatalogImporter>();
 builder.Services.AddScoped<VinDecoder>();
 builder.Services.AddHostedService<PublicCatalogImportService>();
 builder.Services.AddScoped<TestDataSeeder>();
+builder.Services.AddHostedService<GarageReminderService>();
 
 builder.Services.AddSignalR();
 builder.Services.AddControllersWithViews(options =>

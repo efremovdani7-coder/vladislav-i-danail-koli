@@ -24,7 +24,7 @@ public class ModelsController : Controller
         _reliability = reliability;
     }
 
-    public async Task<IActionResult> Details(int id)
+    public async Task<IActionResult> Details(int id, int? problemsGen)
     {
         var model = await _context.CarModels
             .Include(m => m.CarBrand)
@@ -99,6 +99,15 @@ public class ModelsController : Controller
                 Stats = ReliabilityService.Compute(points.Where(p => p.GenerationId == g.Id).ToList(), Array.Empty<int>())
             })
             .ToList();
+
+        // US19: известни проблеми по пробег (за целия модел или за избрано поколение)
+        var problemQuery = _context.CarEntries.Where(e => e.CarModelId == id);
+        if (problemsGen.HasValue) problemQuery = problemQuery.Where(e => e.CarGenerationId == problemsGen.Value);
+        var problemInputs = await problemQuery
+            .Select(e => new ProblemInput { Mileage = e.Mileage, Defects = e.Defects, Issues = e.CommonIssues })
+            .ToListAsync();
+        vm.Problems = KnownProblems.Build(problemInputs);
+        vm.ProblemsGenerationId = problemsGen;
 
         return View(vm);
     }

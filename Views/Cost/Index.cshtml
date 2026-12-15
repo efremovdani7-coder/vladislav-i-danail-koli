@@ -1,0 +1,210 @@
+@model CarReliability.Controllers.CostViewModel
+@{
+    ViewData["Title"] = "Калкулатор на разходите";
+    var d = Model.Defaults;
+    var unit = d.FuelUnit;
+}
+
+<h2 class="mb-1"><i class="bi bi-calculator me-2 text-primary"></i>Колко ще ми струва колата?</h2>
+<p class="text-body-secondary">Обща цена на притежание за няколко години: гориво, поддръжка, застраховка, данък, винетка и ГТП, плюс загубата на стойност. Изберете колата — стойностите се попълват автоматично от каталога и отзивите, а вие можете да ги промените.</p>
+
+<form asp-action="Index" method="get" id="cost-car" class="card border-0 shadow-sm mb-4">
+    <div class="card-body row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label small" for="brandId">Марка</label>
+            <select id="brandId" name="brandId" class="form-select" data-cascade-target="#modelId" data-cascade-url="/api/catalog/models?brandId="
+                    data-cascade-empty="— Изберете модел —" data-cascade-disabled="— Първо изберете марка —">
+                <option value="">— Изберете марка —</option>
+                @foreach (var x in Model.Brands) { <option value="@x.Value" selected="@(Model.BrandId?.ToString() == x.Value)">@x.Text</option> }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small" for="modelId">Модел</label>
+            <select id="modelId" name="modelId" class="form-select auto-submit" disabled="@(!Model.Models.Any())">
+                <option value="">@(Model.Models.Any() ? "— Изберете модел —" : "— Първо изберете марка —")</option>
+                @foreach (var x in Model.Models) { <option value="@x.Value" selected="@(Model.ModelId?.ToString() == x.Value)">@x.Text</option> }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small" for="generationId">Поколение</label>
+            <select id="generationId" name="generationId" class="form-select auto-submit" disabled="@(!Model.Generations.Any())">
+                <option value="">@(Model.Generations.Any() ? "— Най-новото —" : "— Първо изберете модел —")</option>
+                @foreach (var x in Model.Generations) { <option value="@x.Value" selected="@(Model.GenerationId?.ToString() == x.Value)">@x.Text</option> }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small" for="engine">Двигател</label>
+            <select id="engine" name="engine" class="form-select auto-submit" disabled="@(!Model.Engines.Any())">
+                @if (!Model.Engines.Any()) { <option value="">— Първо изберете модел —</option> }
+                @foreach (var x in Model.Engines) { <option value="@x.Value" selected="@(Model.Engine == x.Value)">@x.Text</option> }
+            </select>
+        </div>
+        @if (Model.Year.HasValue) { <input type="hidden" name="year" value="@Model.Year" /> }
+    </div>
+</form>
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <h5 class="mb-1">@(Model.CarTitle ?? "Примерна кола")</h5>
+                <p class="small text-body-secondary">@(Model.CarTitle == null ? "Изберете кола отгоре, за да се попълнят нейните стойности." : $"Възраст на колата: {d.CarAge} г." + (d.PowerHp.HasValue ? $" · {d.PowerHp} к.с." : ""))</p>
+
+                <div class="mb-3">
+                    <label for="years" class="form-label fw-semibold">Период: <span id="years-out">@d.Years</span> г.</label>
+                    <input type="range" class="form-range" id="years" min="1" max="10" value="@d.Years" />
+                </div>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small" for="km">Км на година</label>
+                        <input id="km" type="number" class="form-control" min="0" step="1000" value="@d.KmPerYear" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="cons">Разход (@unit/100 км)</label>
+                        <input id="cons" type="number" class="form-control" min="0" step="0.1" value="@d.Consumption.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="price">Цена на @(unit == "kWh" ? "тока (€/kWh)" : unit == "кг" ? "метана (€/кг)" : "горивото (€/л)")</label>
+                        <input id="price" type="number" class="form-control" min="0" step="0.01" value="@d.FuelPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="maint">Поддръжка (€/год.)</label>
+                        <input id="maint" type="number" class="form-control" min="0" step="10" value="@d.Maintenance" />
+                        <div class="form-text">@d.MaintenanceSource</div>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="ins">Гражданска отговорност (€/год.)</label>
+                        <input id="ins" type="number" class="form-control" min="0" step="10" value="@d.Insurance" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="casco">Каско (€/год., по желание)</label>
+                        <input id="casco" type="number" class="form-control" min="0" step="10" value="0" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="tax">Данък МПС (€/год.)</label>
+                        <input id="tax" type="number" class="form-control" min="0" step="5" value="@d.Tax" />
+                        <div class="form-text">приблизително — зависи от общината</div>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="fixed">Винетка + ГТП (€/год.)</label>
+                        <input id="fixed" type="number" class="form-control" min="0" step="5" value="@d.Fixed" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="buy">Цена при покупка (€)</label>
+                        <input id="buy" type="number" class="form-control" min="0" step="100" value="@d.PurchasePrice" />
+                        @if (d.PriceSource != null) { <div class="form-text">@d.PriceSource</div> }
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small" for="dep">Загуба на стойност (%/год.)</label>
+                        <input id="dep" type="number" class="form-control" min="0" max="40" step="1" value="@d.Depreciation" />
+                    </div>
+                </div>
+                <p class="small text-body-secondary mt-3 mb-0"><i class="bi bi-info-circle me-1"></i>Цените на гориво, застраховка и данък са приблизителни — проверете актуалните. Поддръжката расте с ~5% всяка година, защото колата остарява.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body">
+                <div class="row g-2 text-center">
+                    <div class="col-6 col-md-3"><div class="spec-tile"><div class="small text-body-secondary">Общо за периода</div><div class="fs-4 fw-bold text-primary" id="out-total">—</div></div></div>
+                    <div class="col-6 col-md-3"><div class="spec-tile"><div class="small text-body-secondary">На година</div><div class="fs-4 fw-bold" id="out-year">—</div></div></div>
+                    <div class="col-6 col-md-3"><div class="spec-tile"><div class="small text-body-secondary">На месец</div><div class="fs-4 fw-bold" id="out-month">—</div></div></div>
+                    <div class="col-6 col-md-3"><div class="spec-tile"><div class="small text-body-secondary">На километър</div><div class="fs-4 fw-bold" id="out-km">—</div></div></div>
+                </div>
+            </div>
+        </div>
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body">
+                <h6>Разходи по години</h6>
+                <div class="chart-box"><canvas id="yearChart"></canvas></div>
+            </div>
+        </div>
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <div class="row align-items-center">
+                    <div class="col-md-6"><div class="chart-box" style="height: 240px"><canvas id="splitChart"></canvas></div></div>
+                    <div class="col-md-6">
+                        <table class="table table-sm mb-0" id="split-table"><tbody></tbody></table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script>
+        (function () {
+            // смяна на колата → презареждане със стойностите ѝ
+            document.querySelectorAll('#cost-car .auto-submit').forEach(function (s) {
+                s.addEventListener('change', function () {
+                    if (!s.value && s.id !== 'generationId') return;
+                    if (s.id === 'modelId') { document.getElementById('generationId').value = ''; document.getElementById('engine').value = ''; }
+                    if (s.id === 'generationId') document.getElementById('engine').value = '';
+                    const form = document.getElementById('cost-car');
+                    form.querySelectorAll('select:disabled').forEach(function (x) { x.disabled = false; });
+                    form.submit();
+                });
+            });
+
+            const $ = function (id) { return document.getElementById(id); };
+            const num = function (id) { return parseFloat($(id).value) || 0; };
+            const eur = function (v) { return Math.round(v).toLocaleString('bg-BG') + ' €'; };
+            const labels = ['Гориво / ток', 'Поддръжка', 'Застраховки', 'Данък', 'Винетка + ГТП', 'Загуба на стойност'];
+            const colors = ['#1d5fe0', '#f08c00', '#0d3a8c', '#7c4dff', '#00a3e0', '#9aa5b8'];
+            let yearChart, splitChart;
+
+            function calc() {
+                const years = parseInt($('years').value, 10);
+                $('years-out').textContent = years;
+                const km = num('km');
+                const fuel = km / 100 * num('cons') * num('price');
+                const perYear = [];
+                let value = num('buy');
+                const totals = [0, 0, 0, 0, 0, 0];
+                for (let y = 0; y < years; y++) {
+                    const maint = num('maint') * Math.pow(1.05, y);
+                    const loss = value * num('dep') / 100;
+                    value -= loss;
+                    const row = [fuel, maint, num('ins') + num('casco'), num('tax'), num('fixed'), loss];
+                    row.forEach(function (v, i) { totals[i] += v; });
+                    perYear.push(row);
+                }
+                const total = totals.reduce(function (a, b) { return a + b; }, 0);
+                $('out-total').textContent = eur(total);
+                $('out-year').textContent = eur(total / years);
+                $('out-month').textContent = eur(total / years / 12);
+                $('out-km').textContent = km > 0 ? (total / (km * years)).toFixed(2).replace('.', ',') + ' €' : '—';
+
+                const tbody = $('split-table').querySelector('tbody');
+                tbody.innerHTML = '';
+                labels.forEach(function (l, i) {
+                    if (totals[i] <= 0) return;
+                    const tr = document.createElement('tr');
+                    const a = document.createElement('td'); a.innerHTML = '<span class="legend-dot"></span>'; a.firstChild.style.background = colors[i]; a.append(l);
+                    const b = document.createElement('td'); b.className = 'text-end fw-semibold'; b.textContent = eur(totals[i]);
+                    const c = document.createElement('td'); c.className = 'text-end text-body-secondary small'; c.textContent = Math.round(totals[i] / total * 100) + '%';
+                    tr.append(a, b, c); tbody.appendChild(tr);
+                });
+
+                const yl = perYear.map(function (_, i) { return (i + 1) + '-ва г.'; });
+                const ds = labels.map(function (l, i) { return { label: l, data: perYear.map(function (r) { return Math.round(r[i]); }), backgroundColor: colors[i], borderRadius: 4 }; });
+                if (!yearChart) {
+                    yearChart = new Chart($('yearChart'), { type: 'bar', data: { labels: yl, datasets: ds },
+                        options: { maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, title: { display: true, text: '€' } } }, plugins: { legend: { position: 'bottom' } } } });
+                    splitChart = new Chart($('splitChart'), { type: 'doughnut', data: { labels: labels, datasets: [{ data: totals.map(Math.round), backgroundColor: colors }] },
+                        options: { maintainAspectRatio: false, plugins: { legend: { display: false } } } });
+                } else {
+                    yearChart.data.labels = yl; yearChart.data.datasets.forEach(function (d, i) { d.data = ds[i].data; }); yearChart.update();
+                    splitChart.data.datasets[0].data = totals.map(Math.round); splitChart.update();
+                }
+            }
+
+            document.querySelectorAll('.col-lg-5 input').forEach(function (i) { i.addEventListener('input', calc); });
+            calc();
+        })();
+    </script>
+}

@@ -53,6 +53,12 @@
                         @for (var i = 9; i >= 1; i--) { <option value="@i" selected="@(Model.MinRating == i)">@i и нагоре</option> }
                     </select>
                 </div>
+                <div class="col-6 col-lg-3 d-flex align-items-end">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" name="OnlyVerified" value="true" id="OnlyVerified" checked="@Model.OnlyVerified" />
+                        <label class="form-check-label" for="OnlyVerified"><i class="bi bi-patch-check-fill text-success me-1"></i>Само проверени собственици</label>
+                    </div>
+                </div>
                 <div class="col-lg-3 d-flex align-items-end gap-2">
                     <button type="submit" class="btn btn-primary flex-grow-1"><i class="bi bi-search me-1"></i>Търси</button>
                     <a asp-action="Search" class="btn btn-outline-secondary" title="Изчисти филтрите"><i class="bi bi-x-lg"></i></a>
