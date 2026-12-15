@@ -33,22 +33,27 @@
 
 @if (Model.Results.Any())
 {
-    <h5 class="mb-3">Намерени: @Model.TotalResults отзива</h5>
+    <h5 class="mb-3">Намерени: @Model.TotalResults.ToString("N0") автомобила</h5>
     <div class="card border-0 shadow-sm">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
                 <thead class="table-blue">
-                    <tr><th>Автомобил</th><th>Година</th><th class="d-none d-md-table-cell">Двигател</th><th>Пробег</th><th class="d-none d-lg-table-cell">Поддръжка</th><th>Оценка</th><th></th></tr>
+                    <tr><th>Автомобил</th><th>Година</th><th class="d-none d-md-table-cell">Двигател и кутия</th><th class="d-none d-lg-table-cell">Купе</th><th>Пробег</th><th class="d-none d-sm-table-cell">Цена</th><th>Оценка</th><th></th></tr>
                 </thead>
                 <tbody>
                     @foreach (var e in Model.Results)
                     {
                         <tr>
-                            <td class="fw-semibold">@e.CarModel?.CarBrand?.Name @e.CarModel?.Name</td>
+                            <td>
+                                <span class="fw-semibold">@e.CarModel?.CarBrand?.Name @e.CarModel?.Name</span>
+                                @if (e.IsVerified) { <i class="bi bi-patch-check-fill text-success ms-1" title="Проверен собственик"></i> }
+                                <div class="small text-body-secondary">@e.CarGeneration?.Name</div>
+                            </td>
                             <td>@e.Year</td>
-                            <td class="d-none d-md-table-cell small">@e.CarEngine?.Name</td>
-                            <td>@e.Mileage.ToString("N0") км</td>
-                            <td class="d-none d-lg-table-cell">@(e.MaintenanceCost.HasValue ? e.MaintenanceCost.Value.ToString("N0") + " €" : "—")</td>
+                            <td class="d-none d-md-table-cell small">@e.CarEngine?.Name<div class="text-body-secondary">@e.CarEngine?.Transmission · @e.CarEngine?.DriveType</div></td>
+                            <td class="d-none d-lg-table-cell small">@(e.CarGeneration != null ? EnumText.Body(e.CarGeneration.BodyType) : "")</td>
+                            <td class="text-nowrap">@e.Mileage.ToString("N0") км</td>
+                            <td class="d-none d-sm-table-cell text-nowrap">@(e.PurchasePrice.HasValue ? e.PurchasePrice.Value.ToString("N0") + " €" : "—")</td>
                             <td><span class="badge rating-badge text-bg-@(e.ReliabilityRating >= 8 ? "success" : e.ReliabilityRating >= 5 ? "warning" : "danger")">@e.ReliabilityRating/10</span></td>
                             <td class="text-end"><a asp-action="Details" asp-route-id="@e.Id" class="btn btn-sm btn-outline-primary">Виж</a></td>
                         </tr>
@@ -62,9 +67,23 @@
     {
         <nav class="mt-3" aria-label="Страници">
             <ul class="pagination justify-content-center flex-wrap">
-                @for (var p = 1; p <= Model.TotalPages; p++)
+                @{
+                    var from = Math.Max(1, Model.CurrentPage - 3);
+                    var to = Math.Min(Model.TotalPages, Model.CurrentPage + 3);
+                }
+                @if (from > 1)
+                {
+                    <li class="page-item"><a class="page-link" href="#" data-page="1">1</a></li>
+                    if (from > 2) { <li class="page-item disabled"><span class="page-link">…</span></li> }
+                }
+                @for (var p = from; p <= to; p++)
                 {
                     <li class="page-item @(p == Model.CurrentPage ? "active" : "")"><a class="page-link" href="#" data-page="@p">@p</a></li>
+                }
+                @if (to < Model.TotalPages)
+                {
+                    if (to < Model.TotalPages - 1) { <li class="page-item disabled"><span class="page-link">…</span></li> }
+                    <li class="page-item"><a class="page-link" href="#" data-page="@Model.TotalPages">@Model.TotalPages</a></li>
                 }
             </ul>
         </nav>

@@ -97,13 +97,24 @@ public class CarEntryFormViewModel
 
 public class CarSearchViewModel
 {
+    // Каскадни менюта: марка → модел → поколение → двигател
     public int? BrandId { get; set; }
     public int? ModelId { get; set; }
+    public int? GenerationId { get; set; }
+    public string? EngineName { get; set; }
+
     public int? YearFrom { get; set; }
     public int? YearTo { get; set; }
     public FuelType? Fuel { get; set; }
+    public BodyType? Body { get; set; }
+    public string? Gearbox { get; set; }      // manual | auto
+    public string? Drive { get; set; }        // Предно | Задно | 4x4
+    public int? MaxMileage { get; set; }
+    public int? PriceFrom { get; set; }
+    public int? PriceTo { get; set; }
     public int? MinRating { get; set; }
     public bool OnlyVerified { get; set; }
+    public string Sort { get; set; } = "rating";
     public int CurrentPage { get; set; } = 1;
 
     public int PageSize { get; set; } = 15;
@@ -113,6 +124,9 @@ public class CarSearchViewModel
     public List<CarEntry> Results { get; set; } = new();
     public List<SelectListItem> Brands { get; set; } = new();
     public List<SelectListItem> Models { get; set; } = new();
+    public List<SelectListItem> Generations { get; set; } = new();
+    public List<SelectListItem> Engines { get; set; } = new();
+    public List<int> YearOptions { get; set; } = new();
 
     /// <summary>Обобщение за избраната марка или модел.</summary>
     public string? SummaryTitle { get; set; }

@@ -57,27 +57,66 @@ public class CarsController : Controller
         return View(entry);
     }
 
-    // GET: /Cars/Search — US02
+    // GET: /Cars/Search — US02: каскадни менюта марка → модел → поколение → двигател + допълнителни филтри
     public async Task<IActionResult> Search(CarSearchViewModel vm)
     {
+        // несъвместим избор (напр. модел от друга марка) се изчиства
+        if (vm.ModelId.HasValue && !await _context.CarModels.AnyAsync(m => m.Id == vm.ModelId && (!vm.BrandId.HasValue || m.CarBrandId == vm.BrandId)))
+            vm.ModelId = null;
+        if (vm.GenerationId.HasValue && (!vm.ModelId.HasValue || !await _context.CarGenerations.AnyAsync(g => g.Id == vm.GenerationId && g.CarModelId == vm.ModelId)))
+            vm.GenerationId = null;
+        if (!vm.GenerationId.HasValue) vm.EngineName = null;
+
         vm.Brands = await BrandItemsAsync();
-        if (vm.BrandId.HasValue)
-            vm.Models = await ModelItemsAsync(vm.BrandId.Value);
+        if (vm.BrandId.HasValue) vm.Models = await ModelItemsAsync(vm.BrandId.Value);
+        if (vm.ModelId.HasValue)
+        {
+            var gens = await _context.CarGenerations.Where(g => g.CarModelId == vm.ModelId).OrderBy(g => g.YearFrom).ThenBy(g => g.Name).ToListAsync();
+            vm.Generations = gens.Select(g => new SelectListItem(g.DisplayName + " · " + EnumText.Body(g.BodyType), g.Id.ToString())).ToList();
+        }
+        vm.YearOptions = Enumerable.Range(1990, DateTime.Now.Year - 1990 + 1).Reverse().ToList();
+        if (vm.GenerationId.HasValue)
+        {
+            vm.Engines = (await CatalogController.EngineOptionsAsync(_context, vm.GenerationId.Value))
+                .Select(e => new SelectListItem(e.name, e.id)).ToList();
+            var gen = await _context.CarGenerations.FindAsync(vm.GenerationId.Value);
+            if (gen != null) vm.YearOptions = CatalogController.YearsOf(gen).ToList();
+        }
         if (vm.CurrentPage < 1) vm.CurrentPage = 1;
 
         var query = EntriesWithDetails().AsQueryable();
         if (vm.BrandId.HasValue) query = query.Where(e => e.CarModel!.CarBrandId == vm.BrandId.Value);
         if (vm.ModelId.HasValue) query = query.Where(e => e.CarModelId == vm.ModelId.Value);
+        if (vm.GenerationId.HasValue) query = query.Where(e => e.CarGenerationId == vm.GenerationId.Value);
+        if (!string.IsNullOrEmpty(vm.EngineName)) query = query.Where(e => e.CarEngine!.Name == vm.EngineName);
         if (vm.YearFrom.HasValue) query = query.Where(e => e.Year >= vm.YearFrom.Value);
         if (vm.YearTo.HasValue) query = query.Where(e => e.Year <= vm.YearTo.Value);
         if (vm.Fuel.HasValue) query = query.Where(e => e.CarEngine!.FuelType == vm.Fuel.Value);
+        if (vm.Body.HasValue) query = query.Where(e => e.CarGeneration!.BodyType == vm.Body.Value);
+        if (vm.Gearbox == "manual") query = query.Where(e => e.CarEngine!.Transmission.Contains("ръчна"));
+        if (vm.Gearbox == "auto") query = query.Where(e => !e.CarEngine!.Transmission.Contains("ръчна") && !e.CarEngine.Transmission.StartsWith("Не е"));
+        if (!string.IsNullOrEmpty(vm.Drive)) query = query.Where(e => e.CarEngine!.DriveType == vm.Drive);
+        if (vm.MaxMileage.HasValue) query = query.Where(e => e.Mileage <= vm.MaxMileage.Value);
+        // (double) — за да работят сравненията с цени и в SQLite
+        if (vm.PriceFrom.HasValue) query = query.Where(e => e.PurchasePrice != null && (double)e.PurchasePrice >= vm.PriceFrom.Value);
+        if (vm.PriceTo.HasValue) query = query.Where(e => e.PurchasePrice != null && (double)e.PurchasePrice <= vm.PriceTo.Value);
         if (vm.MinRating.HasValue) query = query.Where(e => e.ReliabilityRating >= vm.MinRating.Value);
         if (vm.OnlyVerified) query = query.Where(e => e.IsVerified);
 
         vm.TotalResults = await query.CountAsync();
         vm.TotalPages = (int)Math.Ceiling(vm.TotalResults / (double)vm.PageSize);
+        query = vm.Sort switch
+        {
+            "newest" => query.OrderByDescending(e => e.Year).ThenByDescending(e => e.ReliabilityRating),
+            "oldest" => query.OrderBy(e => e.Year).ThenByDescending(e => e.ReliabilityRating),
+            "mileage" => query.OrderBy(e => e.Mileage),
+            "price" => query.OrderBy(e => e.PurchasePrice == null).ThenBy(e => (double?)e.PurchasePrice),
+            "price-desc" => query.OrderBy(e => e.PurchasePrice == null).ThenByDescending(e => (double?)e.PurchasePrice),
+            "added" => query.OrderByDescending(e => e.CreatedAt),
+            "worst" => query.OrderBy(e => e.ReliabilityRating).ThenByDescending(e => e.CreatedAt),
+            _ => query.OrderByDescending(e => e.ReliabilityRating).ThenByDescending(e => e.CreatedAt)
+        };
         vm.Results = await query
-            .OrderByDescending(e => e.ReliabilityRating).ThenByDescending(e => e.CreatedAt)
             .Skip((vm.CurrentPage - 1) * vm.PageSize).Take(vm.PageSize)
             .ToListAsync();
 

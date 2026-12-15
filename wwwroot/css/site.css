@@ -275,3 +275,12 @@
 .photo-thumb img:hover { box-shadow: 0 .4rem 1rem rgba(13, 58, 140, .25); }
 .photo-thumb-edit { display: flex; flex-direction: column; align-items: center; }
 .photo-thumb-edit img { width: 110px; height: 82px; }
+
+/* Търсене (US02) */
+.step-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.3rem; height: 1.3rem; border-radius: 50%; margin-right: .35rem;
+    background: var(--bs-primary); color: #fff; font-size: .7rem; font-weight: 700;
+}
+.filter-chip { font-weight: 500; padding: .45em .5em .45em .85em; display: inline-flex; align-items: center; }
+.filter-chip .btn-close { font-size: .55rem; }

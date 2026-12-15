@@ -121,9 +121,34 @@ public class TestDataSeeder
     public async Task<bool> HasTestDataAsync() => await _db.Users.AnyAsync(u => u.IsTestAccount);
 
     /// <summary>Има ли актуалната демо база (а не старите тестови данни от по-ранна версия)?</summary>
+    public const int DemoEntryTarget = 10000;
+
+    /// <summary>Актуалната демо база: демо потребители „Демо_...“ и ~10 000 отзива с цени (по-старите версии се заменят).</summary>
     public async Task<bool> HasCurrentDemoDataAsync() =>
         await _db.Users.AnyAsync(u => u.IsTestAccount && u.Nickname.StartsWith(NicknamePrefix))
-        && await _db.CarEntries.AnyAsync(e => e.User!.IsTestAccount && e.PurchasePrice != null); // демо данни от версия с цени (US20)
+        && await _db.CarEntries.CountAsync(e => e.User!.IsTestAccount && e.PurchasePrice != null) >= DemoEntryTarget * 8 / 10;
+
+    private class GenInfo
+    {
+        public int Id { get; set; }
+        public int ModelId { get; set; }
+        public string Model { get; set; } = "";
+        public string Brand { get; set; } = "";
+        public int YearFrom { get; set; }
+        public int YearTo { get; set; }
+        public BodyType Body { get; set; }
+    }
+
+    private class EngineInfo
+    {
+        public int Id { get; set; }
+        public int GenerationId { get; set; }
+        public FuelType Fuel { get; set; }
+        public int? PowerHp { get; set; }
+        public int? Cc { get; set; }
+        public string Transmission { get; set; } = "";
+        public string Drive { get; set; } = "";
+    }
 
     public async Task<int> SeedAsync()
     {
@@ -133,7 +158,7 @@ public class TestDataSeeder
         var password = _config["TestData:Password"] ?? "test123";
 
         // 1. Демо потребители
-        _logger.LogInformation("Създаване на демо базата данни (отзиви за ~390 модела)...");
+        _logger.LogInformation("Създаване на демо базата данни (~10 000 коли, отнема около минута)...");
         var users = new List<ApplicationUser>();
         for (var i = 0; i < FirstNames.Length; i++)
         {
@@ -155,23 +180,81 @@ public class TestDataSeeder
 
         // 2. Каталогът (само нужните полета)
         var gens = await _db.CarGenerations
-            .Where(g => g.Source == CatalogSources.AutoEvolution && g.YearTo >= 1998 && g.YearFrom <= now.Year && g.BodyType != BodyType.Pickup)
-            .Select(g => new { g.Id, g.CarModelId, Model = g.CarModel!.Name, Brand = g.CarModel.CarBrand!.Name, g.YearFrom, g.YearTo, g.BodyType })
+            .Where(g => g.Source == CatalogSources.AutoEvolution && g.YearTo >= 1998 && g.YearFrom <= now.Year)
+            .Select(g => new GenInfo { Id = g.Id, ModelId = g.CarModelId, Model = g.CarModel!.Name, Brand = g.CarModel.CarBrand!.Name, YearFrom = g.YearFrom, YearTo = g.YearTo, Body = g.BodyType })
             .ToListAsync();
         var genIds = gens.Select(g => g.Id).ToHashSet();
         var engines = (await _db.CarEngines
-                .Select(e => new { e.Id, e.CarGenerationId, e.FuelType, e.PowerHp, e.DisplacementCc, e.Transmission })
+                .Select(e => new EngineInfo { Id = e.Id, GenerationId = e.CarGenerationId, Fuel = e.FuelType, PowerHp = e.PowerHp, Cc = e.DisplacementCc, Transmission = e.Transmission, Drive = e.DriveType })
                 .ToListAsync())
-            .Where(e => genIds.Contains(e.CarGenerationId))
-            .GroupBy(e => e.CarGenerationId)
+            .Where(e => genIds.Contains(e.GenerationId))
+            .GroupBy(e => e.GenerationId)
             .ToDictionary(g => g.Key, g => g.ToList());
+        gens = gens.Where(g => engines.ContainsKey(g.Id)).ToList();
+
+        double BiasOf(int modelId, string brand, string model) =>
+            BrandBias.GetValueOrDefault(brand, 0) + Popular.GetValueOrDefault((brand, model), 0)
+            + (new Random(modelId * 7919).NextDouble() - 0.5) * 0.6;
+
+        var entries = new List<CarEntry>();
+        CarEntry MakeEntry(GenInfo gen, EngineInfo engine)
+        {
+            var bias = BiasOf(gen.ModelId, gen.Brand, gen.Model);
+            var genOffset = (new Random(gen.Id * 104729).NextDouble() - 0.5) * 1.4; // поколенията се различават
+            var yearTo = Math.Min(gen.YearTo, now.Year - 1);
+            var year = yearTo < gen.YearFrom ? gen.YearFrom : rnd.Next(gen.YearFrom, yearTo + 1);
+            var age = Math.Max(1, now.Year - year);
+
+            var engineAdj = EngineAdjustment(gen.Brand, engine.Fuel, engine.PowerHp, engine.Cc, engine.Transmission, year);
+            var score = 7.0 + bias + genOffset + engineAdj - age * 0.07 + (rnd.NextDouble() - 0.5) * 2.4;
+            var rating = (int)Math.Clamp(Math.Round(score), 1, 10);
+
+            var defects = PickDefects(rnd, rating, engine.Fuel, engine.Transmission, age, out var issues);
+            var defectCount = EnumText.DefectCount(defects);
+
+            var cost = (280 + age * 32 + defectCount * 210) * (Premium.Contains(gen.Brand) ? 1.55 : 1.0)
+                       * engine.Fuel switch { FuelType.Electric => 0.55, FuelType.Hybrid => 0.85, FuelType.PlugInHybrid => 0.9, FuelType.LPG => 0.95, _ => 1.0 }
+                       * (0.75 + rnd.NextDouble() * 0.5);
+            // пробегът варира силно — за да има коли с малък и с много голям пробег
+            var mileagePerYear = rnd.Next(6000, 26000) * (engine.Fuel is FuelType.Diesel or FuelType.LPG or FuelType.CNG ? 1.3 : 1.0);
+
+            // US20: цена при покупка — нова цена по мощност/клас, намалена с годините до покупката
+            var newPrice = (14000 + (engine.PowerHp ?? 110) * 95.0)
+                           * (Premium.Contains(gen.Brand) ? 1.45 : 1.0)
+                           * gen.Body switch { BodyType.Suv => 1.12, BodyType.Van => 1.05, BodyType.Pickup => 1.1, BodyType.Coupe or BodyType.Convertible => 1.15, _ => 1.0 }
+                           * (engine.Fuel == FuelType.Electric ? 1.25 : 1.0);
+            var ageAtPurchase = rnd.Next(0, age);
+            var price = Math.Max(600, newPrice * Math.Pow(0.86, ageAtPurchase) * (0.85 + rnd.NextDouble() * 0.3));
+            var verified = rnd.NextDouble() < 0.35;
+
+            return new CarEntry
+            {
+                CarModelId = gen.ModelId,
+                CarGenerationId = gen.Id,
+                CarEngineId = engine.Id,
+                Year = year,
+                Mileage = (int)Math.Min(age * mileagePerYear / 1000, 650) * 1000,
+                MaintenanceCost = (decimal)(Math.Round(Math.Max(120, cost) / 10) * 10),
+                ReliabilityRating = rating,
+                PurchasePrice = rnd.NextDouble() < 0.88 ? (decimal)(Math.Round(price / 100) * 100) : null,
+                IsVerified = verified,
+                VinMasked = verified ? "DEM**********" + rnd.Next(1000, 9999) : null,
+                VerifiedAt = verified ? now.AddDays(-rnd.Next(1, 300)) : null,
+                Defects = defects,
+                CommonIssues = issues.Count > 0 ? string.Join(" ", issues) : null,
+                Pros = Pros[rnd.Next(Pros.Length)] + " " + Pros[rnd.Next(Pros.Length)],
+                Cons = Cons[rnd.Next(Cons.Length)],
+                Comment = $"{Marker} Генериран отзив за демонстрация на сайта.",
+                UserId = users[rnd.Next(users.Count)].Id,
+                CreatedAt = now.AddDays(-rnd.Next(1, 365)).AddMinutes(-rnd.Next(0, 1440))
+            };
+        }
 
         // 3. Избор на модели: популярните + най-представените модели на всяка марка
-        var byModel = gens.Where(g => engines.ContainsKey(g.Id)).GroupBy(g => g.CarModelId).ToList();
         var chosen = new List<(int ModelId, string Brand, string Model, bool IsPopular)>();
-        foreach (var brandGroup in byModel.GroupBy(m => m.First().Brand))
+        foreach (var brandGroup in gens.GroupBy(g => g.ModelId).GroupBy(m => m.First().Brand))
         {
-            var cap = brandGroup.Count() > 40 ? 12 : 8;
+            var cap = brandGroup.Count() > 40 ? 15 : 10;
             var ranked = brandGroup
                 .OrderByDescending(m => Popular.ContainsKey((brandGroup.Key, m.First().Model)))
                 .ThenByDescending(m => m.Count())
@@ -180,74 +263,67 @@ public class TestDataSeeder
                 chosen.Add((m.Key, brandGroup.Key, m.First().Model, Popular.ContainsKey((brandGroup.Key, m.First().Model))));
         }
 
-        // 4. Отзиви
-        var entries = new List<CarEntry>();
-        var modelBias = new Dictionary<int, double>();
-        foreach (var (modelId, brand, modelName, isPopular) in chosen)
+        // 4. Отзиви за избраните модели (по няколко поколения на модел)
+        foreach (var (modelId, _, _, isPopular) in chosen)
         {
-            var bias = BrandBias.GetValueOrDefault(brand, 0) + Popular.GetValueOrDefault((brand, modelName), 0)
-                       + (new Random(modelId * 7919).NextDouble() - 0.5) * 0.6;
-            modelBias[modelId] = bias;
-
-            var modelGens = gens.Where(g => g.CarModelId == modelId && engines.ContainsKey(g.Id))
-                .OrderByDescending(g => g.YearTo).Take(isPopular ? 6 : 4).ToList();
+            var modelGens = gens.Where(g => g.ModelId == modelId)
+                .OrderByDescending(g => g.YearTo).Take(isPopular ? 7 : 5).ToList();
             foreach (var gen in modelGens)
             {
-                var genOffset = (new Random(gen.Id * 104729).NextDouble() - 0.5) * 1.4; // поколенията се различават
-                var count = isPopular ? rnd.Next(6, 13) : rnd.Next(2, 6);
+                var count = isPopular ? rnd.Next(7, 15) : rnd.Next(3, 7);
                 var genEngines = engines[gen.Id];
                 for (var i = 0; i < count; i++)
-                {
-                    var engine = genEngines[rnd.Next(genEngines.Count)];
-                    var yearTo = Math.Min(gen.YearTo, now.Year - 1);
-                    var year = yearTo < gen.YearFrom ? gen.YearFrom : rnd.Next(gen.YearFrom, yearTo + 1);
-                    var age = Math.Max(1, now.Year - year);
-
-                    var engineAdj = EngineAdjustment(brand, engine.FuelType, engine.PowerHp, engine.DisplacementCc, engine.Transmission, year);
-                    var score = 7.0 + bias + genOffset + engineAdj - age * 0.07 + (rnd.NextDouble() - 0.5) * 2.4;
-                    var rating = (int)Math.Clamp(Math.Round(score), 1, 10);
-
-                    var defects = PickDefects(rnd, rating, engine.FuelType, engine.Transmission, age, out var issues);
-                    var defectCount = EnumText.DefectCount(defects);
-
-                    var cost = (280 + age * 32 + defectCount * 210) * (Premium.Contains(brand) ? 1.55 : 1.0)
-                               * engine.FuelType switch { FuelType.Electric => 0.55, FuelType.Hybrid => 0.85, FuelType.PlugInHybrid => 0.9, _ => 1.0 }
-                               * (0.75 + rnd.NextDouble() * 0.5);
-                    var mileagePerYear = rnd.Next(10000, 22000) * (engine.FuelType == FuelType.Diesel ? 1.3 : 1.0);
-
-                    // US20: цена при покупка — нова цена по мощност/клас, намалена с годините до покупката
-                    var newPrice = (14000 + (engine.PowerHp ?? 110) * 95.0)
-                                   * (Premium.Contains(brand) ? 1.45 : 1.0)
-                                   * gen.BodyType switch { BodyType.Suv => 1.12, BodyType.Van => 1.05, BodyType.Coupe or BodyType.Convertible => 1.15, _ => 1.0 }
-                                   * (engine.FuelType == FuelType.Electric ? 1.25 : 1.0);
-                    var ageAtPurchase = rnd.Next(0, age);
-                    var price = Math.Max(600, newPrice * Math.Pow(0.86, ageAtPurchase) * (0.85 + rnd.NextDouble() * 0.3));
-                    var verified = rnd.NextDouble() < 0.35;
-
-                    entries.Add(new CarEntry
-                    {
-                        CarModelId = modelId,
-                        CarGenerationId = gen.Id,
-                        CarEngineId = engine.Id,
-                        Year = year,
-                        Mileage = (int)Math.Min(age * mileagePerYear / 1000, 650) * 1000,
-                        MaintenanceCost = (decimal)(Math.Round(Math.Max(120, cost) / 10) * 10),
-                        ReliabilityRating = rating,
-                        PurchasePrice = rnd.NextDouble() < 0.85 ? (decimal)(Math.Round(price / 100) * 100) : null,
-                        IsVerified = verified,
-                        VinMasked = verified ? "DEM**********" + rnd.Next(1000, 9999) : null,
-                        VerifiedAt = verified ? now.AddDays(-rnd.Next(1, 300)) : null,
-                        Defects = defects,
-                        CommonIssues = issues.Count > 0 ? string.Join(" ", issues) : null,
-                        Pros = Pros[rnd.Next(Pros.Length)] + " " + Pros[rnd.Next(Pros.Length)],
-                        Cons = Cons[rnd.Next(Cons.Length)],
-                        Comment = $"{Marker} Генериран отзив за демонстрация на сайта.",
-                        UserId = users[rnd.Next(users.Count)].Id,
-                        CreatedAt = now.AddDays(-rnd.Next(1, 365)).AddMinutes(-rnd.Next(0, 1440))
-                    });
-                }
+                    entries.Add(MakeEntry(gen, genEngines[rnd.Next(genEngines.Count)]));
             }
         }
+
+        // 5. Гарантирано покритие на всеки критерий от търсачката (редки горива, купета, задвижване)
+        var engineLookup = engines.Values.SelectMany(x => x).ToDictionary(e => e.Id);
+        var genLookup = gens.ToDictionary(g => g.Id);
+        void Ensure(string what, Func<GenInfo, EngineInfo, bool> match, int target)
+        {
+            var have = entries.Count(e => match(genLookup[e.CarGenerationId], engineLookup[e.CarEngineId]));
+            if (have >= target) return;
+            var pairs = gens.SelectMany(g => engines[g.Id].Where(e => match(g, e)).Select(e => (Gen: g, Engine: e))).ToList();
+            if (pairs.Count == 0) return;
+            for (var i = have; i < target; i++)
+            {
+                var (g, e) = pairs[rnd.Next(pairs.Count)];
+                entries.Add(MakeEntry(g, e));
+            }
+            _logger.LogInformation("  демо: допълнени {Count} коли — {What}", target - have, what);
+        }
+        Ensure("хибрид", (g, e) => e.Fuel == FuelType.Hybrid, 350);
+        Ensure("plug-in хибрид", (g, e) => e.Fuel == FuelType.PlugInHybrid, 120);
+        Ensure("електрически", (g, e) => e.Fuel == FuelType.Electric, 300);
+        Ensure("газ (LPG)", (g, e) => e.Fuel == FuelType.LPG, 40);
+        Ensure("метан (CNG)", (g, e) => e.Fuel == FuelType.CNG, 100);
+        Ensure("кабрио", (g, e) => g.Body == BodyType.Convertible, 280);
+        Ensure("купе", (g, e) => g.Body == BodyType.Coupe, 350);
+        Ensure("комби", (g, e) => g.Body == BodyType.Wagon, 400);
+        Ensure("ван / миниван", (g, e) => g.Body == BodyType.Van, 220);
+        Ensure("пикап", (g, e) => g.Body == BodyType.Pickup, 160);
+        Ensure("задно задвижване", (g, e) => e.Drive == "Задно", 700);
+        Ensure("автоматична кутия", (g, e) => !e.Transmission.Contains("ръчна") && !e.Transmission.StartsWith("Не е"), 3000);
+        Ensure("коли от 1998–2004", (g, e) => g.YearFrom <= 2004, 600);
+
+        // 6. Още отзиви за случайни модели, за да стигнем ~10 000 и да има данни за почти всеки модел
+        var usedModels = entries.Select(e => e.CarModelId).ToHashSet();
+        var unused = gens.Where(g => !usedModels.Contains(g.ModelId)).GroupBy(g => g.ModelId).Select(x => x.First()).ToList();
+        foreach (var g in unused.OrderBy(_ => rnd.Next()).Take(Math.Max(0, (DemoEntryTarget - entries.Count) / 2)))
+        {
+            for (var i = 0; i < 2; i++) entries.Add(MakeEntry(g, engines[g.Id][rnd.Next(engines[g.Id].Count)]));
+        }
+        while (entries.Count < DemoEntryTarget)
+        {
+            var g = gens[rnd.Next(gens.Count)];
+            entries.Add(MakeEntry(g, engines[g.Id][rnd.Next(engines[g.Id].Count)]));
+        }
+        var modelBias = gens.GroupBy(g => g.ModelId).ToDictionary(x => x.Key, x => BiasOf(x.Key, x.First().Brand, x.First().Model));
+        chosen = entries.Select(e => e.CarModelId).Distinct()
+            .Select(id => { var g = gens.First(x => x.ModelId == id); return (id, g.Brand, g.Model, Popular.ContainsKey((g.Brand, g.Model))); })
+            .ToList();
+        _logger.LogInformation("  демо: {Entries} отзива за {Models} модела — записване...", entries.Count, chosen.Count);
 
         // Записваме на части — по-бързо за облачна база
         _db.ChangeTracker.AutoDetectChangesEnabled = false;
@@ -258,16 +334,16 @@ public class TestDataSeeder
             _db.ChangeTracker.Clear();
         }
 
-        // 5. Звезди, коментари, следени модели
+        // 7. Звезди, коментари, следени модели
         foreach (var (modelId, brand, modelName, isPopular) in chosen)
         {
             var bias = modelBias[modelId];
-            foreach (var user in users.OrderBy(_ => rnd.Next()).Take(isPopular ? rnd.Next(5, 16) : rnd.Next(1, 5)))
+            foreach (var user in users.OrderBy(_ => rnd.Next()).Take(isPopular ? rnd.Next(5, 16) : rnd.Next(1, 4)))
             {
                 var stars = (int)Math.Clamp(Math.Round(3.4 + bias * 0.8 + (rnd.NextDouble() - 0.5) * 1.8), 1, 5);
                 _db.ModelRatings.Add(new ModelRating { CarModelId = modelId, UserId = user.Id, Stars = stars, CreatedAt = now.AddDays(-rnd.Next(1, 300)) });
             }
-            var comments = isPopular ? rnd.Next(1, 5) : (rnd.NextDouble() < 0.35 ? 1 : 0);
+            var comments = isPopular ? rnd.Next(1, 5) : (rnd.NextDouble() < 0.25 ? 1 : 0);
             for (var i = 0; i < comments; i++)
             {
                 var text = CommentTemplates[rnd.Next(CommentTemplates.Length)]
@@ -280,13 +356,13 @@ public class TestDataSeeder
                     Text = $"{Marker} {text}", CreatedAt = now.AddDays(-rnd.Next(1, 200)).AddMinutes(-rnd.Next(0, 1440))
                 });
             }
-            if (rnd.NextDouble() < (isPopular ? 0.5 : 0.1))
+            if (rnd.NextDouble() < (isPopular ? 0.5 : 0.05))
                 _db.ModelFollows.Add(new ModelFollow { CarModelId = modelId, UserId = users[rnd.Next(users.Count)].Id });
         }
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();
 
-        // 6. Разговори в чата
+        // 8. Разговори в чата
         var dialogs = new[]
         {
             new[] { "Здравей! Видях отзива ти — колко ти излиза поддръжката на година?", "Здрасти! Около 600 €, без неочаквани ремонти.", "Благодаря, мисля си да си взема същия модел." },
@@ -305,7 +381,7 @@ public class TestDataSeeder
             }
         }
 
-        // 7. Примерен гараж на първия демо потребител (Иван) — срокове, които наближават, за да се видят напомнянията (US17)
+        // 9. Примерен гараж на първия демо потребител (Иван) — срокове, които наближават, за да се видят напомнянията (US17)
         var today = DateOnly.FromDateTime(DateTime.Now);
         async Task AddGarageCar(string brand, string model, int year, int mileage, int? serviceKm, int? inspectionDays, int? insuranceDays, int? vignetteDays, string? nickname)
         {
@@ -327,7 +403,7 @@ public class TestDataSeeder
         await AddGarageCar("Toyota", "Corolla", 2016, 148500, 149700, 12, 45, -3, "Семейната кола");
         await AddGarageCar("Volkswagen", "Golf", 2011, 231000, 240000, 160, 20, 200, null);
 
-        // 8. История на влизанията
+        // 10. История на влизанията
         foreach (var user in users)
         {
             for (var i = 0; i < rnd.Next(3, 11); i++)

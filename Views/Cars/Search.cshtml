@@ -1,110 +1,169 @@
 @model CarSearchViewModel
 @{
-    ViewData["Title"] = "Справки";
-    var thisYear = DateTime.Now.Year;
+    ViewData["Title"] = "Търсене на автомобили";
+    var more = Model.MaxMileage.HasValue || Model.PriceFrom.HasValue || Model.PriceTo.HasValue || Model.MinRating.HasValue || Model.OnlyVerified;
 }
 
-<h2 class="mb-1"><i class="bi bi-funnel me-2 text-primary"></i>Справки</h2>
-<p class="text-body-secondary">Филтрирайте отзивите по марка, модел, година и гориво. Резултатите се обновяват веднага.</p>
+<h2 class="mb-1"><i class="bi bi-search me-2 text-primary"></i>Търсене на автомобили</h2>
+<p class="text-body-secondary">Изберете марка — после се показват само нейните модели, после само поколенията на модела и само двигателите на поколението. Резултатите се обновяват веднага.</p>
 
-<div class="card border-0 shadow-sm mb-4">
+<form asp-action="Search" method="get" id="search-form" class="card border-0 shadow-sm mb-3">
     <div class="card-body">
-        <form asp-action="Search" method="get" id="search-form">
-            <div class="row g-3">
-                <div class="col-md-6 col-lg-3">
-                    <label asp-for="BrandId" class="form-label fw-semibold">Марка</label>
-                    <select asp-for="BrandId" asp-items="Model.Brands" class="form-select"
-                            data-cascade-target="#ModelId" data-cascade-url="/api/catalog/models?brandId="
-                            data-cascade-empty="— Всички модели —" data-cascade-disabled="— Първо изберете марка —">
-                        <option value="">— Всички марки —</option>
+        <!-- 1. Каскадни менюта -->
+        <div class="row g-2 mb-2">
+            <div class="col-6 col-lg-3">
+                <label for="BrandId" class="form-label small fw-semibold mb-1"><span class="step-badge">1</span>Марка</label>
+                <select id="BrandId" name="BrandId" class="form-select"
+                        data-cascade-target="#ModelId" data-cascade-url="/api/catalog/models?brandId="
+                        data-cascade-empty="— Всички модели —" data-cascade-disabled="— Първо изберете марка —">
+                    <option value="">— Всички марки —</option>
+                    @foreach (var x in Model.Brands) { <option value="@x.Value" selected="@(Model.BrandId?.ToString() == x.Value)">@x.Text</option> }
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label for="ModelId" class="form-label small fw-semibold mb-1"><span class="step-badge">2</span>Модел</label>
+                <select id="ModelId" name="ModelId" class="form-select" disabled="@(!Model.Models.Any())"
+                        data-cascade-target="#GenerationId" data-cascade-url="/api/catalog/generations?modelId="
+                        data-cascade-empty="— Всички поколения —" data-cascade-disabled="— Първо изберете модел —">
+                    <option value="">@(Model.Models.Any() ? "— Всички модели —" : "— Първо изберете марка —")</option>
+                    @foreach (var x in Model.Models) { <option value="@x.Value" selected="@(Model.ModelId?.ToString() == x.Value)">@x.Text</option> }
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label for="GenerationId" class="form-label small fw-semibold mb-1"><span class="step-badge">3</span>Поколение</label>
+                <select id="GenerationId" name="GenerationId" class="form-select" disabled="@(!Model.Generations.Any())"
+                        data-cascade-target="#EngineName" data-cascade-url="/api/catalog/engines?generationId="
+                        data-cascade-empty="— Всички двигатели —" data-cascade-disabled="— Първо изберете поколение —">
+                    <option value="">@(Model.Generations.Any() ? "— Всички поколения —" : "— Първо изберете модел —")</option>
+                    @foreach (var x in Model.Generations) { <option value="@x.Value" selected="@(Model.GenerationId?.ToString() == x.Value)">@x.Text</option> }
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label for="EngineName" class="form-label small fw-semibold mb-1"><span class="step-badge">4</span>Двигател</label>
+                <select id="EngineName" name="EngineName" class="form-select" disabled="@(!Model.Engines.Any())">
+                    <option value="">@(Model.Engines.Any() ? "— Всички двигатели —" : "— Първо изберете поколение —")</option>
+                    @foreach (var x in Model.Engines) { <option value="@x.Value" selected="@(Model.EngineName == x.Value)">@x.Text</option> }
+                </select>
+            </div>
+        </div>
+
+        <!-- 2. Основни филтри -->
+        <div class="row g-2">
+            <div class="col-6 col-md-4 col-lg-2">
+                <label for="YearFrom" class="form-label small mb-1">Година от</label>
+                <select id="YearFrom" name="YearFrom" class="form-select form-select-sm year-select">
+                    <option value="">—</option>
+                    @foreach (var y in Model.YearOptions.OrderBy(y => y)) { <option value="@y" selected="@(Model.YearFrom == y)">@y</option> }
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <label for="YearTo" class="form-label small mb-1">Година до</label>
+                <select id="YearTo" name="YearTo" class="form-select form-select-sm year-select">
+                    <option value="">—</option>
+                    @foreach (var y in Model.YearOptions) { <option value="@y" selected="@(Model.YearTo == y)">@y</option> }
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <label for="Fuel" class="form-label small mb-1">Гориво</label>
+                <select id="Fuel" name="Fuel" class="form-select form-select-sm">
+                    <option value="">Всички</option>
+                    @foreach (var f in Enum.GetValues<FuelType>()) { <option value="@f" selected="@(Model.Fuel == f)">@EnumText.Fuel(f)</option> }
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <label for="Body" class="form-label small mb-1">Купе</label>
+                <select id="Body" name="Body" class="form-select form-select-sm">
+                    <option value="">Всички</option>
+                    @foreach (var b in Enum.GetValues<BodyType>()) { <option value="@b" selected="@(Model.Body == b)">@EnumText.Body(b)</option> }
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <label for="Gearbox" class="form-label small mb-1">Скоростна кутия</label>
+                <select id="Gearbox" name="Gearbox" class="form-select form-select-sm">
+                    <option value="">Всички</option>
+                    <option value="manual" selected="@(Model.Gearbox == "manual")">Ръчна</option>
+                    <option value="auto" selected="@(Model.Gearbox == "auto")">Автоматична</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-2">
+                <label for="Drive" class="form-label small mb-1">Задвижване</label>
+                <select id="Drive" name="Drive" class="form-select form-select-sm">
+                    <option value="">Всички</option>
+                    <option value="Предно" selected="@(Model.Drive == "Предно")">Предно</option>
+                    <option value="Задно" selected="@(Model.Drive == "Задно")">Задно</option>
+                    <option value="4x4" selected="@(Model.Drive == "4x4")">4x4</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- 3. Още филтри -->
+        <div class="collapse @(more ? "show" : "")" id="more-filters">
+            <div class="row g-2 mt-1">
+                <div class="col-6 col-md-4 col-lg-2">
+                    <label for="MaxMileage" class="form-label small mb-1">Пробег до</label>
+                    <select id="MaxMileage" name="MaxMileage" class="form-select form-select-sm">
+                        <option value="">Без значение</option>
+                        @foreach (var km in new[] { 50000, 100000, 150000, 200000, 250000, 300000 }) { <option value="@km" selected="@(Model.MaxMileage == km)">@((km / 1000).ToString()) хил. км</option> }
                     </select>
                 </div>
-                <div class="col-md-6 col-lg-3">
-                    <label asp-for="ModelId" class="form-label fw-semibold">Модел</label>
-                    <select asp-for="ModelId" asp-items="Model.Models" class="form-select" disabled="@(!Model.BrandId.HasValue)">
-                        <option value="">@(Model.BrandId.HasValue ? "— Всички модели —" : "— Първо изберете марка —")</option>
-                    </select>
-                </div>
-                <div class="col-6 col-lg-2">
-                    <label asp-for="YearFrom" class="form-label fw-semibold">Година от</label>
-                    <select asp-for="YearFrom" class="form-select">
+                <div class="col-6 col-md-4 col-lg-2">
+                    <label for="PriceFrom" class="form-label small mb-1">Цена от (€)</label>
+                    <select id="PriceFrom" name="PriceFrom" class="form-select form-select-sm">
                         <option value="">—</option>
-                        @for (var y = thisYear; y >= 1990; y--) { <option value="@y" selected="@(Model.YearFrom == y)">@y</option> }
+                        @foreach (var p in new[] { 1000, 3000, 5000, 10000, 15000, 20000, 30000, 50000 }) { <option value="@p" selected="@(Model.PriceFrom == p)">@p.ToString("N0") €</option> }
                     </select>
                 </div>
-                <div class="col-6 col-lg-2">
-                    <label asp-for="YearTo" class="form-label fw-semibold">Година до</label>
-                    <select asp-for="YearTo" class="form-select">
+                <div class="col-6 col-md-4 col-lg-2">
+                    <label for="PriceTo" class="form-label small mb-1">Цена до (€)</label>
+                    <select id="PriceTo" name="PriceTo" class="form-select form-select-sm">
                         <option value="">—</option>
-                        @for (var y = thisYear; y >= 1990; y--) { <option value="@y" selected="@(Model.YearTo == y)">@y</option> }
+                        @foreach (var p in new[] { 3000, 5000, 10000, 15000, 20000, 30000, 50000, 80000 }) { <option value="@p" selected="@(Model.PriceTo == p)">@p.ToString("N0") €</option> }
                     </select>
                 </div>
-                <div class="col-6 col-lg-2">
-                    <label asp-for="Fuel" class="form-label fw-semibold">Гориво</label>
-                    <select asp-for="Fuel" class="form-select">
-                        <option value="">— Всички —</option>
-                        @foreach (var f in Enum.GetValues<FuelType>()) { <option value="@f" selected="@(Model.Fuel == f)">@EnumText.Fuel(f)</option> }
-                    </select>
-                </div>
-                <div class="col-6 col-lg-3">
-                    <label asp-for="MinRating" class="form-label fw-semibold">Минимална оценка</label>
-                    <select asp-for="MinRating" class="form-select">
-                        <option value="">— Без значение —</option>
+                <div class="col-6 col-md-4 col-lg-2">
+                    <label for="MinRating" class="form-label small mb-1">Мин. оценка</label>
+                    <select id="MinRating" name="MinRating" class="form-select form-select-sm">
+                        <option value="">Без значение</option>
                         @for (var i = 9; i >= 1; i--) { <option value="@i" selected="@(Model.MinRating == i)">@i и нагоре</option> }
                     </select>
                 </div>
-                <div class="col-6 col-lg-3 d-flex align-items-end">
-                    <div class="form-check mb-2">
+                <div class="col-12 col-md-8 col-lg-4 d-flex align-items-end">
+                    <div class="form-check mb-1">
                         <input class="form-check-input" type="checkbox" name="OnlyVerified" value="true" id="OnlyVerified" checked="@Model.OnlyVerified" />
-                        <label class="form-check-label" for="OnlyVerified"><i class="bi bi-patch-check-fill text-success me-1"></i>Само проверени собственици</label>
+                        <label class="form-check-label small" for="OnlyVerified"><i class="bi bi-patch-check-fill text-success me-1"></i>Само проверени собственици</label>
                     </div>
                 </div>
-                <div class="col-lg-3 d-flex align-items-end gap-2">
-                    <button type="submit" class="btn btn-primary flex-grow-1"><i class="bi bi-search me-1"></i>Търси</button>
-                    <a asp-action="Search" class="btn btn-outline-secondary" title="Изчисти филтрите"><i class="bi bi-x-lg"></i></a>
-                </div>
             </div>
-        </form>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+            <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#more-filters" aria-expanded="@(more ? "true" : "false")" aria-controls="more-filters">
+                <i class="bi bi-sliders me-1"></i>Още филтри
+            </button>
+            <div class="d-flex align-items-center gap-2 ms-lg-auto">
+                <label for="Sort" class="small text-body-secondary text-nowrap">Подреди по</label>
+                <select id="Sort" name="Sort" class="form-select form-select-sm" style="width: auto">
+                    <option value="rating" selected="@(Model.Sort == "rating")">Най-висока оценка</option>
+                    <option value="worst" selected="@(Model.Sort == "worst")">Най-ниска оценка</option>
+                    <option value="newest" selected="@(Model.Sort == "newest")">Най-нови (година)</option>
+                    <option value="oldest" selected="@(Model.Sort == "oldest")">Най-стари (година)</option>
+                    <option value="mileage" selected="@(Model.Sort == "mileage")">Най-малък пробег</option>
+                    <option value="price" selected="@(Model.Sort == "price")">Най-ниска цена</option>
+                    <option value="price-desc" selected="@(Model.Sort == "price-desc")">Най-висока цена</option>
+                    <option value="added" selected="@(Model.Sort == "added")">Последно добавени</option>
+                </select>
+            </div>
+            <a asp-action="Search" class="btn btn-sm btn-outline-secondary" title="Изчисти всички филтри"><i class="bi bi-x-lg me-1"></i>Изчисти</a>
+            <noscript><button type="submit" class="btn btn-sm btn-primary">Търси</button></noscript>
+        </div>
+        <div id="filter-chips" class="d-flex flex-wrap gap-2 mt-3"></div>
     </div>
-</div>
+</form>
 
 <div id="search-results">
     <partial name="_SearchResults" model="Model" />
 </div>
 
 @section Scripts {
-    <script>
-        // US02: резултатите се обновяват без презареждане на страницата
-        (function () {
-            const form = document.getElementById('search-form');
-            const results = document.getElementById('search-results');
-            let page = @Model.CurrentPage;
-
-            async function run() {
-                const params = new URLSearchParams(new FormData(form));
-                for (const [k, v] of [...params.entries()]) { if (v === '') params.delete(k); }
-                if (page > 1) params.set('CurrentPage', page);
-                const url = form.action + (params.toString() ? '?' + params.toString() : '');
-                results.style.opacity = '.5';
-                try {
-                    const res = await fetch(url, { headers: { 'X-Requested-With': 'fetch' } });
-                    results.innerHTML = await res.text();
-                    history.replaceState(null, '', url);
-                } finally {
-                    results.style.opacity = '1';
-                }
-            }
-
-            form.addEventListener('change', function () { page = 1; run(); });
-            form.addEventListener('submit', function (e) { e.preventDefault(); page = 1; run(); });
-            results.addEventListener('click', function (e) {
-                const link = e.target.closest('[data-page]');
-                if (!link) return;
-                e.preventDefault();
-                page = parseInt(link.dataset.page, 10);
-                run();
-                window.scrollTo({ top: results.offsetTop - 90, behavior: 'smooth' });
-            });
-        })();
-    </script>
+    <script src="~/js/search.js" asp-append-version="true"></script>
 }
